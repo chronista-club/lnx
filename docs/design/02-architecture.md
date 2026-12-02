@@ -23,7 +23,7 @@ spec 01 の「機器と場をつなぐもの（links）」を、**「接続方�
 | **lnx-client** | `crates/lnx-client` | **[actions]** Rust SDK。Vantage Point 等のアプリが `lnx-server` の `gear` channel に接続し、Gear の使用権・引き継ぎ・setup・`SendMidi`・`Present` を行う窓口 | 動く（Step 3 で導入） |
 | **LnxClient（Swift）** | `clients/swift` | **[actions]** Swift Package SDK。Ladyland や Mac 版アプリが `lnx-server` の `gear` channel に接続し、仮想ポート許可表（`NativeAccess`）や Gear 操作を行う窓口 | 動く（Step 3 で導入） |
 | **lnx-server** | `crates/lnx-server` | **[actions]** lnx サーバ（Signal Hub + Router）。LAN 向け `session` / `registry`（`:12730`、Bonjour `_lnx._udp`）、手元用 `pairing`（`:12731`）、および Gear Runtime（`gear` channel、`endpoint.json`、CoreMIDI 独占・仮想ポート bridge・ROTO USB Serial・設定永続化）を 1 プロセスで担う | 動く（design 01 + Step 3 で Gear Runtime 統合） |
-| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、iPad が主。一つのターゲットで iOS / macOS。Mac 版はメニューバーから同梱の `lnx-server` を `SMAppService` で常駐管理し、**Gear ステータス一覧・MIDI トレース切り替え・ログとトレース window** を提供する | 動く。接続・名乗り・heartbeat・ペアリング・一覧・画面切り替え・Gear ステータス / トレース / ログ（Step 4 で統合） |
+| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版のメインウィンドウは `lnx-server`・`Gear`・`Desk`・`Registry`・`Live Dock`（流れログ / MIDI トレース）を 1 枚に統合したオールインワン・コクピット（`MacCockpitView`）で、メニューバーから `SMAppService` 常駐管理も担う | 動く。Mac 版コクピット（サーバ稼働・Gear ステータス・Desk ライブマップ・Registry・Live Dock）および iOS / iPadOS 常時接続・ペアリング |
 
 ### Signal Hub + Routing の全体像
 
@@ -141,3 +141,4 @@ graph TB
 - 2026-11-27: Step 5（#56、`mem_1ChTQm4n2KdX3Zs3xmEdKK`）として、3D 機材資産（`gear/<id>/gear.json` + `<id>.blend`、`gearlib.py` / `build.py` / `check.py`）と机配置（`config/examples/desk-{home,studio}.kdl`）を `lnx` に合流し、Mac / iPad の `lnx creare` に `GearCatalog`・`DeskKdlParser`・`GearDeskView` を展開した（[design 03](03-gear-and-desk.md)）。続く #57 で Step 3.5〜5 の 3 スタンド並列 deep review 指摘を根治し、ルート `Package.swift` と `lnx_client::Client::default_endpoint_path()` を整備した
 - 2026-11-27: Step 6（`mem_1ChTVF7sokPJFj9Xbo641w`）として、`Ladyland`（chronista-club/ladyland#62）を Swift `LnxClient` + `tech.anycreative.lnx-server/gear` に、`Vantage Point` を Rust `lnx-client` / `lnx-gear` + `tech.anycreative.lnx-server/{endpoint.json,gear}` に切り替え、全 6 Steps の統合を完了した
 - 2026-11-28: OS にインストール・署名・常駐する実体（Bundle ID `tech.anycreative.lnx.creare`、LaunchAgent・Application Support `tech.anycreative.lnx-server`）を法人 `tech.anycreative.*` に統一し、`v0.3.0` としてリリースした
+- 2026-12-02: Mac 版 `LnxCreare.app` のメインウィンドウを、従来の疎通確認用の丸（`Pulse`）と分散したサブウィンドウ群から、1 枚でサーバ稼働・Gear ステータス・Desk ライブ配置マップ・Registry・Live Dock（流れログ / MIDI トレース）を一望・操作できるオールインワン・コクピット（`MacCockpitView` + 純粋計算層 `CockpitModel`、`mem_1ChckgwefUMUzxC1NceYHR`）へ刷新した（iPad へは Mac で揉んだあとに展開予定）

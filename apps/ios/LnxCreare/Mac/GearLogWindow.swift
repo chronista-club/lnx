@@ -17,6 +17,7 @@ final class GearLogViewModel {
     var query = ""
     var hideLibrary = true
     var hideClock = true
+    var dockExpanded = true
 }
 
 private let gearTimeFormatter: DateFormatter = {
@@ -24,66 +25,6 @@ private let gearTimeFormatter: DateFormatter = {
     f.dateFormat = "HH:mm:ss.SSS"
     return f
 }()
-
-struct GearLogWindow: View {
-    let server: ServerMenuModel
-    @Bindable var vm: GearLogViewModel
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("", selection: $vm.tab) {
-                    ForEach(GearLogTab.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 240)
-                TextField("絞り込み（Gear・app・文字）", text: $vm.query)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 260)
-                if vm.tab == .flow {
-                    Toggle("通信ライブラリの行を隠す", isOn: $vm.hideLibrary)
-                        .toggleStyle(.checkbox)
-                } else {
-                    Toggle("クロックを隠す", isOn: $vm.hideClock)
-                        .toggleStyle(.checkbox)
-                }
-                Spacer()
-                Toggle(
-                    "追従",
-                    isOn: Binding(
-                        get: { vm.tail.following },
-                        set: { vm.tail.following = $0 }
-                    )
-                )
-                .toggleStyle(.checkbox)
-                Button("消去") { vm.tail.clear() }
-                if vm.tab == .trace {
-                    if server.tracing {
-                        Button("トレースを止める") { server.stopTrace() }
-                    } else {
-                        Button("トレースを開始") { server.startTrace() }
-                    }
-                }
-            }
-            .padding(10)
-            Divider()
-            switch vm.tab {
-            case .flow:
-                GearFlowList(tail: vm.tail, query: vm.query, hideLibrary: vm.hideLibrary)
-            case .trace:
-                GearTraceTable(
-                    tail: vm.tail,
-                    query: vm.query,
-                    tracing: server.tracing,
-                    hideClock: vm.hideClock
-                )
-            }
-        }
-        .frame(minWidth: 820, minHeight: 360)
-        .onAppear { vm.tail.start() }
-        .onDisappear { vm.tail.stop() }
-    }
-}
 
 struct GearFlowList: View {
     var tail: GearLogTail
@@ -132,6 +73,7 @@ struct GearTraceTable: View {
     var query: String
     var tracing: Bool
     var hideClock: Bool
+    var onStartTrace: (() -> Void)? = nil
 
     var body: some View {
         let rows = tail.lines
@@ -139,14 +81,19 @@ struct GearTraceTable: View {
             .compactMap(gearTraceRow)
             .filter { !hideClock || !isGearClockRow($0) }
         if rows.isEmpty {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Spacer()
                 Text(
                     tracing
                         ? "MIDI を待っています…（Gear を触ると行が流れます）"
-                        : "トレースは止まっています。上の「トレースを開始」で記録が始まります"
+                        : "MIDI トレースは停止中です。開始すると入出力のバイト列と判定がここに流れます"
                 )
                 .foregroundStyle(.secondary)
+                if !tracing, let onStartTrace {
+                    Button("トレースを開始", action: onStartTrace)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
                 Spacer()
             }
             .frame(maxWidth: .infinity)

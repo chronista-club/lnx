@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct LnxCreareApp: App {
     #if os(macOS)
-    /// メニューバーの lnx サーバ（同梱の lnx-server を SMAppService で常駐させ、Gear の状態とログを見張る）
+    /// メニューバーとコクピットが共有する lnx サーバ・Gear・ログの状態
     @State private var server: ServerMenuModel
     @State private var gearLogs = GearLogViewModel()
 
@@ -25,28 +25,15 @@ struct LnxCreareApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        // 窓は 1 つ（メニューバーの「窓を開く」で前に出す。WindowGroup だと開くたびに接続が増える）
+        // メインのコクピット窓は 1 つ（メニューバーの「ダッシュボードを開く」で前に出す）
         Window(AppInfo.name, id: LnxWindow.main) {
-            RootView()
+            RootView(server: server, logs: gearLogs)
         }
-        .defaultSize(width: 900, height: 720)
+        .defaultSize(width: 1160, height: 780)
         Window("iPad をペアリング", id: LnxWindow.pairing) {
             PairingWindow()
         }
         .windowResizability(.contentSize)
-        Window("lnx — Gear ステータス", id: LnxWindow.gearStatus) {
-            GearStatusWindow(model: server)
-        }
-        .defaultSize(width: 920, height: 480)
-        Window("lnx — Gear & Desk", id: LnxWindow.gearDesk) {
-            GearDeskView()
-                .preferredColorScheme(.dark)
-        }
-        .defaultSize(width: 920, height: 620)
-        Window("lnx — ログとトレース", id: LnxWindow.gearLog) {
-            GearLogWindow(server: server, vm: gearLogs)
-        }
-        .defaultSize(width: 980, height: 520)
         MenuBarExtra {
             LnxMenu(model: server, logs: gearLogs)
         } label: {
