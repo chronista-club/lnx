@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 窓の枠。接続の今と選んだサーバで中身が切り替わる
+/// 窓の枠。Mac はオールインワン・コクピット、iOS / iPadOS は接続と選んだサーバで画面を切り替える
 struct RootView: View {
     @State private var supervisor: LinkSupervisor
     @State private var finder = LnxFinder()
@@ -8,13 +8,31 @@ struct RootView: View {
     /// pin の置き場はアプリ全体で 1 つ（窓が複数あっても cache を共有する）
     private let pins: any PinStore = CachedPinStore.shared
 
+    #if os(macOS)
+    let server: ServerMenuModel
+    let logs: GearLogViewModel
+
+    init(server: ServerMenuModel, logs: GearLogViewModel) {
+        self.server = server
+        self.logs = logs
+        _supervisor = State(initialValue: LinkSupervisor(transport: UnisonLnxTransport(), pins: CachedPinStore.shared))
+    }
+    #else
     init() {
         _supervisor = State(initialValue: LinkSupervisor(transport: UnisonLnxTransport(), pins: CachedPinStore.shared))
     }
+    #endif
 
     var body: some View {
         ZStack {
             Backdrop()
+            #if os(macOS)
+            if case .connected = supervisor.state, let remote = supervisor.selection {
+                RemoteServerView(server: remote) { supervisor.selection = nil }
+            } else {
+                MacCockpitView(server: server, supervisor: supervisor, logs: logs)
+            }
+            #else
             switch ScreenRoute.resolve(state: supervisor.state, selection: supervisor.selection) {
             case .connecting:
                 ConnectingView(state: supervisor.state, target: supervisor.target) {
@@ -33,6 +51,7 @@ struct RootView: View {
             case .remote(let server):
                 RemoteServerView(server: server) { supervisor.selection = nil }
             }
+            #endif
         }
         .preferredColorScheme(.dark)
         .animation(.easeInOut(duration: 0.35), value: ScreenRoute.resolve(state: supervisor.state, selection: supervisor.selection))
@@ -64,8 +83,4 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(500))
         }
     }
-}
-
-#Preview {
-    RootView()
 }

@@ -6,13 +6,10 @@ import SwiftUI
 enum LnxWindow {
     static let main = "main"
     static let pairing = "pairing"
-    static let gearStatus = "gear-status"
-    static let gearLog = "gear-log"
-    static let gearDesk = "gear-desk"
 }
 
-/// メニューバーの lnx（裁定「midistageみたいに、LNXのメニューがあって」、todo mem_1CgiUS2HyVdxMAGfnfE3QX + Step 4 mem_1ChTQGKFcpBxpP2ArK6M9T）。
-/// サーバの今、Gear の接続・使用権ステータス、MIDI トレース、ログ、iPad をペアリング、lnx creare の窓
+/// メニューバーの lnx。
+/// サーバの今、Gear の接続・使用権サマリ、MIDI トレース、ログ、iPad をペアリング、ダッシュボード窓
 struct LnxMenu: View {
     let model: ServerMenuModel
     var logs: GearLogViewModel
@@ -37,25 +34,15 @@ struct LnxMenu: View {
             .disabled(model.busy)
         Divider()
         Button {
-            show(LnxWindow.gearStatus)
+            show(LnxWindow.main)
         } label: {
-            Label { Text("Gear ステータスを開く") } icon: { Icon.menuImage(.waveform) }
-        }
-        Button {
-            show(LnxWindow.gearDesk)
-        } label: {
-            Label { Text("Gear & Desk（机配置）を開く") } icon: { Icon.menuImage(.appWindow) }
-        }
-        Button {
-            logs.tab = .flow
-            show(LnxWindow.gearLog)
-        } label: {
-            Label { Text("ログとトレースを開く") } icon: { Icon.menuImage(.fileText) }
+            Label { Text("ダッシュボードを開く") } icon: { Icon.menuImage(.appWindow) }
         }
         if model.tracing {
             Button {
                 logs.tab = .trace
-                show(LnxWindow.gearLog)
+                logs.dockExpanded = true
+                show(LnxWindow.main)
             } label: {
                 Label { Text("MIDI トレースを見る") } icon: { Icon.menuImage(.waveform) }
             }
@@ -66,11 +53,12 @@ struct LnxMenu: View {
             Button("MIDI トレースを開始（開発用）") {
                 model.startTrace()
                 logs.tab = .trace
-                show(LnxWindow.gearLog)
+                logs.dockExpanded = true
+                show(LnxWindow.main)
             }
         }
         Button { NSWorkspace.shared.open(BundledServer.logURL) } label: {
-            Label { Text("ログを開く") } icon: { Icon.menuImage(.fileText) }
+            Label { Text("ログファイルを開く") } icon: { Icon.menuImage(.fileText) }
         }
         .disabled(!FileManager.default.fileExists(atPath: BundledServer.logURL.path))
         Divider()
@@ -79,9 +67,6 @@ struct LnxMenu: View {
             Label { Text("iPad をペアリング…") } icon: { Icon.menuImage(.qrCode) }
         }
         .disabled(!model.phase.isRunning)
-        Button { show(LnxWindow.main) } label: {
-            Label { Text("lnx creare の窓を開く") } icon: { Icon.menuImage(.appWindow) }
-        }
         Divider()
         Button("lnx creare を終了") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
