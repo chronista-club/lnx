@@ -57,15 +57,21 @@ impl ServerIdentity {
 
 fn create(dir: &Path, cert_path: &Path, key_path: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("{} を作れない", dir.display()))?;
-    // pin は DER のバイト一致だけを見る（SAN は見ない）。SAN は loopback だけで足りる
+    // pin は DER のバイト一致だけを見る（SAN は見ない）。SAN は loopback だけで足りる。
+    // 新規作成時は club-unison v2.5 と揃えて ECDSA P-384 で署名する（既存の P-256 証明書は作り直さずそのまま読む）
     let sans = vec![
         "localhost".to_string(),
         "::1".to_string(),
         "127.0.0.1".to_string(),
     ];
-    let generated = rcgen::generate_simple_self_signed(sans).context("自己署名証明書を作れない")?;
-    write_private(key_path, generated.signing_key.serialize_pem().as_bytes())?;
-    std::fs::write(cert_path, generated.cert.pem())
+    let signing_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)
+        .context("ECDSA P-384 秘密鍵を作れない")?;
+    let cert = rcgen::CertificateParams::new(sans)
+        .context("証明書パラメータを作れない")?
+        .self_signed(&signing_key)
+        .context("自己署名証明書を作れない")?;
+    write_private(key_path, signing_key.serialize_pem().as_bytes())?;
+    std::fs::write(cert_path, cert.pem())
         .with_context(|| format!("{} に書けない", cert_path.display()))?;
     Ok(())
 }
