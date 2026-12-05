@@ -4,9 +4,10 @@ import SwiftUI
 @main
 struct LnxCreareApp: App {
     #if os(macOS)
-    /// メニューバーとコクピットが共有する lnx サーバ・Gear・ログの状態
+    /// メニューバーとコクピットが共有する lnx サーバ・Gear・ログ・更新の状態
     @State private var server: ServerMenuModel
     @State private var gearLogs = GearLogViewModel()
+    @State private var updater = AppUpdater()
 
     init() {
         let probe = GearProbe()
@@ -27,7 +28,7 @@ struct LnxCreareApp: App {
         #if os(macOS)
         // メインのコクピット窓は 1 つ（メニューバーの「ダッシュボードを開く」で前に出す）
         Window(AppInfo.name, id: LnxWindow.main) {
-            RootView(server: server, logs: gearLogs)
+            RootView(server: server, logs: gearLogs, updater: updater)
         }
         .defaultSize(width: 1160, height: 780)
         Window("iPad をペアリング", id: LnxWindow.pairing) {
@@ -35,7 +36,7 @@ struct LnxCreareApp: App {
         }
         .windowResizability(.contentSize)
         MenuBarExtra {
-            LnxMenu(model: server, logs: gearLogs)
+            LnxMenu(model: server, logs: gearLogs, updater: updater)
         } label: {
             LnxMenuBarIcon(running: server.phase.isRunning)
         }

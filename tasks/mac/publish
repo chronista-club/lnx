@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="HEAD の tag に対して公証済み DMG と Sparkle appcast.xml を生成し GitHub Release へ公開する"
+
+require_relative "../_lib/lnx"
+
+Lnx.run(File.join(Lnx::ROOT, "scripts", "build-mac-dist.sh"), "--publish")

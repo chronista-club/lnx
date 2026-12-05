@@ -11,6 +11,7 @@ struct MacCockpitView: View {
     let server: ServerMenuModel
     let supervisor: LinkSupervisor
     @Bindable var logs: GearLogViewModel
+    let updater: AppUpdater
 
     @State private var selectedDeskName = "home"
     @State private var selectedGearID: String?
@@ -176,6 +177,21 @@ struct MacCockpitView: View {
 
     private var actionButtons: some View {
         HStack(spacing: 8) {
+            if let available = updater.availableUpdateVersion {
+                Button {
+                    updater.checkForUpdates()
+                } label: {
+                    HStack(spacing: 5) {
+                        Icon.view(.arrowClockwise, size: 13)
+                        Text("更新あり v\(available)")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .controlSize(.small)
+                .help("新しいバージョンが公開されています。クリックして確認・適用します")
+            }
+
             ForEach(server.phase.actions, id: \.self) { action in
                 switch action {
                 case .start:
@@ -295,6 +311,12 @@ struct MacCockpitView: View {
             default: true
             }
             out.append((detail, warn))
+        }
+        if !server.pendingServiceUpdateHolders.isEmpty, let bundled = server.bundledVersion {
+            out.append((
+                "同梱 lnx-server v\(bundled) への更新待機中（\(server.pendingServiceUpdateHolders.joined(separator: "、")) が使用中 — 解放後に自動で入れ替えます）",
+                false
+            ))
         }
         if !BundledServer.isInstalled(Bundle.main.bundleURL) {
             out.append(("開発用のビルドです。SMAppService 常駐の登録は ~/Applications の lnx creare から行います", false))

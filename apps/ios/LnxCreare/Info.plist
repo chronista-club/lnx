@@ -2,12 +2,26 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Bonjour で LNX サーバ（_lnx._udp）を探すための宣言。他の INFOPLIST_KEY_* は project.yml 側 -->
+	<!-- Bonjour で lnx サーバ（_lnx._udp）を探すための宣言。他の INFOPLIST_KEY_* は project.yml 側 -->
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lnx._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>同じネットワークにいる lnx サーバを見つけてつなぐために使います。</string>
+	<!-- Mac 版 Sparkle 2 自動アップデート（iOS では無視される）。
+	     演奏・作業中に勝手に適用しないよう自動ダウンロード・終了時自動更新は禁止し、gentle reminders で知らせる -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/chronista-club/lnx/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>RmOl+k75Bkz+l7i2zaQxs7HLhhwYo7UBp7i7UpqV2z8=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
 </dict>
 </plist>

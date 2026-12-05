@@ -179,6 +179,60 @@ struct ServerMenuModelTests {
         #expect(probe.probeCalls == 2)
         #expect(model.gearRows.count == 2)
     }
+
+    @Test("同梱 lnx-server の版が新しいとき、lease 保持中は待機し、解放されたら 1 度だけ自動で再起動する")
+    func autoRestartsBundledServiceOnceIdle() async {
+        let exec = "/Applications/LnxCreare.app/Contents/MacOS/lnx-server"
+        let residency = FakeResidency(registration: .enabled, settled: running)
+        let probe = FakeGearProbe(
+            result: GearProbeResult(
+                connected: true,
+                serviceVersion: "0.3.0",
+                serviceExecutable: exec,
+                summary: GearSummary(present: 1, releasingStuck: 0, errors: 0),
+                gears: [
+                    GearFacts(
+                        id: "roto", name: "Roto", present: true, assignedTo: "vp",
+                        revision: 1, held: true, phase: "active"
+                    )
+                ]
+            )
+        )
+        let model = ServerMenuModel(
+            residency: residency,
+            gearProbe: probe,
+            bundledVersion: "0.4.0",
+            bundledExecutable: exec,
+            pause: { _ in }
+        )
+
+        // 1. vp が lease を握っている間は再起動せず、待機リストに載せる
+        await model.refresh()
+        #expect(!residency.calls.contains("unregister"))
+        #expect(model.pendingServiceUpdateHolders == ["vp"])
+
+        // 2. disable 直後の drain 中（assignedTo == nil だが held == true, phase == "releasing"）も再起動せず待つ
+        probe.result.gears[0].assignedTo = nil
+        probe.result.gears[0].phase = "releasing"
+        await model.refresh()
+        #expect(!residency.calls.contains("unregister"))
+        #expect(model.pendingServiceUpdateHolders == ["Roto"])
+
+        // 3. drain が終わって完全に解放（held == false）されたら自動で restart（unregister -> register）する
+        probe.result.gears[0].held = false
+        probe.result.gears[0].phase = "waiting"
+        residency.onUnregister = { residency.settled = nil }
+        residency.onRegister = { [running] in residency.settled = running }
+        await model.refresh()
+        #expect(residency.calls.contains("unregister"))
+        #expect(residency.calls.contains("register"))
+        #expect(model.pendingServiceUpdateHolders.isEmpty)
+
+        // 4. 仮にまだ古い版を返しても、同じ bundledVersion では 2 度目の自動再起動を繰り返さない
+        residency.calls.removeAll()
+        await model.refresh()
+        #expect(!residency.calls.contains("unregister"))
+    }
 }
 
 final class FakeGearProbe: GearProbing, @unchecked Sendable {

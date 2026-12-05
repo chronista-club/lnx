@@ -16,8 +16,14 @@ apps = File.realpath(apps)
 dest = File.join(apps, "LnxCreare.app")
 executable = File.join(dest, "Contents", "MacOS", "LnxCreare")
 
+cargo_toml = File.read(File.join(Lnx::ROOT, "Cargo.toml"))
+cargo_version = cargo_toml[/^version\s*=\s*"([^"]+)"/, 1] || abort("Cargo.toml の version が読めません")
+build_version = `git -C #{Lnx::ROOT.shellescape} rev-list --count HEAD`.strip
+build_version = "1" if build_version.empty?
+
 Lnx.run("xcodebuild", "-project", "LnxCreare.xcodeproj", "-scheme", "LnxCreare", "-configuration", "Release",
-        "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", "build-mac", "-quiet", "build",
+        "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", "build-mac",
+        "MARKETING_VERSION=#{cargo_version}", "CURRENT_PROJECT_VERSION=#{build_version}", "-quiet", "build",
         chdir: Lnx::IOS_DIR)
 built = File.join(Lnx::IOS_DIR, "build-mac", "Build", "Products", "Release", "LnxCreare.app")
 
