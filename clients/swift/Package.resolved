@@ -1,13 +1,13 @@
 {
-  "originHash" : "bfcc5880521ddc44f1e261dfd37de40767b4e0bd567746c61164465058e78818",
+  "originHash" : "c699d4a504a80aac701e1693f5d4da83f105045322af8f70c369c393861ede18",
   "pins" : [
     {
       "identity" : "club-unison",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/chronista-club/club-unison.git",
       "state" : {
-        "revision" : "b9a2d20c29c8bfa50420b2be2a9c1f0b0f67738a",
-        "version" : "2.4.1"
+        "revision" : "8948105270c13bd8c824f17a15c5e96ca48b022d",
+        "version" : "2.5.0"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-protobuf.git",
       "state" : {
-        "revision" : "fed2f76413026cb0ae90999a8c9116949dfe6aa6",
-        "version" : "1.41.0"
+        "revision" : "e4042831ebb4b6774a88d8c7fa75df6e1b25cd1b",
+        "version" : "1.42.1"
       }
     },
     {

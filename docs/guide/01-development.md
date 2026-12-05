@@ -35,7 +35,7 @@ Rust の workspace（`crates/`）と Apple のアプリ（`apps/ios`）を、**m
 - **mise**: `.mise.toml` が `xcodegen` / `gh` / `pre-commit` を入れる（`mise install`）。`RUST_LOG=info`、`RUST_BACKTRACE=1` も mise の env
 - **Xcode 27 以上**（iOS 27 SDK）。シミュレータの既定は `iPad Pro 11-inch (M5)` / iOS 27.2（`LNX_IOS_SIM` / `LNX_IOS_OS`）。
   同名の端末が runtime ごとにあるので OS も指定する。Simulator.app が無い Mac でも `simctl` だけで動く
-- **club-unison**: Rust は crates.io の `club-unison` 2.3（`lnx-client` / `lnx-server`）、Swift は Swift Package（`clients/swift` が `from: "2.3.0"`、`apps/ios` が `exactVersion: 2.2.0`）。どちらも初回ビルドで取れる
+- **club-unison**: Rust は crates.io の `club-unison` 2.5（`lnx-client` / `lnx-server`、ECDSA P-384 証明書・耐量子ハイブリッド鍵交換 `X25519MLKEM768` 既定）、Swift は Swift Package（`clients/swift` が `from: "2.5.0"`、`apps/ios` が `exactVersion: 2.5.0`）。どちらも初回ビルドで取れる
 - 低遅延のオーディオ I/F は推奨だが、サーバと lnx creare の接続には要らない（音はまだ出ない）
 
 ## Usage

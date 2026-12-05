@@ -15,7 +15,7 @@ path = "src/main.rs"
 lnx-protocol = { path = "../lnx-protocol" }
 lnx-gear = { path = "../lnx-gear" }
 # crates.io package = club-unison / Rust crate identifier = unison
-club-unison = "2.2"
+club-unison = "2.5"
 tokio = { workspace = true, features = ["full"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

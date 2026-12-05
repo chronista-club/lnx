@@ -142,3 +142,4 @@ graph TB
 - 2026-11-27: Step 6（`mem_1ChTVF7sokPJFj9Xbo641w`）として、`Ladyland`（chronista-club/ladyland#62）を Swift `LnxClient` + `tech.anycreative.lnx-server/gear` に、`Vantage Point` を Rust `lnx-client` / `lnx-gear` + `tech.anycreative.lnx-server/{endpoint.json,gear}` に切り替え、全 6 Steps の統合を完了した
 - 2026-11-28: OS にインストール・署名・常駐する実体（Bundle ID `tech.anycreative.lnx.creare`、LaunchAgent・Application Support `tech.anycreative.lnx-server`）を法人 `tech.anycreative.*` に統一し、`v0.3.0` としてリリースした
 - 2026-12-02: Mac 版 `LnxCreare.app` のメインウィンドウを、従来の疎通確認用の丸（`Pulse`）と分散したサブウィンドウ群から、1 枚でサーバ稼働・Gear ステータス・Desk ライブ配置マップ・Registry・Live Dock（流れログ / MIDI トレース）を一望・操作できるオールインワン・コクピット（`MacCockpitView` + 純粋計算層 `CockpitModel`、`mem_1ChckgwefUMUzxC1NceYHR`）へ刷新した（iPad へは Mac で揉んだあとに展開予定）
+- 2026-12-05: `club-unison` を `2.5.0`（Rust `club-unison = "2.5"` / Swift `2.5.0`）へ更新し、Gear Hub の内部鍵ペア・新規作成時の自己署名証明書（`identity.rs`）を ECDSA P-384、QUIC 鍵交換を耐量子ハイブリッド `X25519MLKEM768` 既定へ移行した（既存のペアリング済み証明書は作り直さずそのまま互換維持）
