@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="Mac 版 LnxCreare.app を配布用にビルド・Developer ID 署名・公証・DMG 化する"
+
+require_relative "../_lib/lnx"
+
+Lnx.run(File.join(Lnx::ROOT, "scripts", "build-mac-dist.sh"), "--dist")

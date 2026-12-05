@@ -11,10 +11,12 @@ struct RootView: View {
     #if os(macOS)
     let server: ServerMenuModel
     let logs: GearLogViewModel
+    let updater: AppUpdater
 
-    init(server: ServerMenuModel, logs: GearLogViewModel) {
+    init(server: ServerMenuModel, logs: GearLogViewModel, updater: AppUpdater) {
         self.server = server
         self.logs = logs
+        self.updater = updater
         _supervisor = State(initialValue: LinkSupervisor(transport: UnisonLnxTransport(), pins: CachedPinStore.shared))
     }
     #else
@@ -30,7 +32,7 @@ struct RootView: View {
             if case .connected = supervisor.state, let remote = supervisor.selection {
                 RemoteServerView(server: remote) { supervisor.selection = nil }
             } else {
-                MacCockpitView(server: server, supervisor: supervisor, logs: logs)
+                MacCockpitView(server: server, supervisor: supervisor, logs: logs, updater: updater)
             }
             #else
             switch ScreenRoute.resolve(state: supervisor.state, selection: supervisor.selection) {

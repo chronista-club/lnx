@@ -17,6 +17,9 @@ packages:
     exactVersion: 2.5.0
   LnxClient:
     path: ../../clients/swift
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.10.0
 
 settings:
   base:
@@ -41,6 +44,9 @@ targets:
         product: UnisonClient
       - package: LnxClient
         product: LnxClient
+      - package: Sparkle
+        product: Sparkle
+        destinationFilters: [macOS]
     # Mac 版だけ: lnx-server を .app に同梱し、LaunchAgent の plist を置く（SMAppService が登録する）。iOS では何もしない
     postBuildScripts:
       - name: lnx-server を同梱（macOS）
@@ -91,6 +97,8 @@ targets:
       - target: LnxCreare
       - package: club-unison
         product: UnisonClient
+      - package: Sparkle
+        product: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.mactests

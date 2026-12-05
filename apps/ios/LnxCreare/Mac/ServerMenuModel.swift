@@ -44,21 +44,31 @@ final class ServerMenuModel {
     private(set) var gearRows: [GearRow] = []
     private(set) var gearSummary = GearSummary(present: 0, releasingStuck: 0, errors: 0)
     private(set) var gearServiceVersion: String?
+    private(set) var gearServiceExecutable: String?
+    private(set) var pendingServiceUpdateHolders: [String] = []
     private(set) var tracing = GearTrace.isOn()
+
+    let bundledVersion: String?
+    let bundledExecutable: String
 
     @ObservationIgnored private let residency: any ServerResidency
     @ObservationIgnored private let gearProbe: any GearProbing
     @ObservationIgnored private let pause: @MainActor (Duration) async -> Void
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
+    @ObservationIgnored private var triedServiceUpdateVersion: String?
 
     init(
         residency: any ServerResidency,
         gearProbe: any GearProbing = NoopGearProbe(),
+        bundledVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+        bundledExecutable: String = Bundle.main.bundleURL.appending(path: "Contents/MacOS/lnx-server").resolvingSymlinksInPath().path,
         pause: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.residency = residency
         self.gearProbe = gearProbe
+        self.bundledVersion = bundledVersion
+        self.bundledExecutable = bundledExecutable
         self.pause = pause
     }
 
@@ -138,10 +148,48 @@ final class ServerMenuModel {
             gearRows = gearStatusRows(probed.gears)
             gearSummary = probed.summary
             gearServiceVersion = probed.serviceVersion
+            let normalizedExec = probed.serviceExecutable.map {
+                URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+            }
+            gearServiceExecutable = normalizedExec
+            let holders: [String] = probed.gears
+                .filter { $0.held && !$0.heldByMe }
+                .map { gear in
+                    for candidate in [gear.assignedTo, gear.name, gear.id] {
+                        if let candidate, !candidate.isEmpty,
+                           !["—", "なし", "この画面", "？"].contains(candidate) {
+                            return candidate
+                        }
+                    }
+                    return "解放中"
+                }
+            let decision = bundledServiceUpdate(
+                phase: nextPhase,
+                runningVersion: probed.serviceVersion,
+                runningExecutable: normalizedExec,
+                bundledVersion: bundledVersion,
+                bundledExecutable: bundledExecutable,
+                activeHolders: holders,
+                triedVersion: triedServiceUpdateVersion
+            )
+            switch decision {
+            case .none:
+                pendingServiceUpdateHolders = []
+            case .waitForQuiet(let waiting):
+                pendingServiceUpdateHolders = waiting
+            case .restartNow where !busy:
+                pendingServiceUpdateHolders = []
+                triedServiceUpdateVersion = bundledVersion
+                await restart()
+            case .restartNow:
+                pendingServiceUpdateHolders = []
+            }
         } else {
             gearRows = []
             gearSummary = GearSummary(present: 0, releasingStuck: 0, errors: 0)
             gearServiceVersion = nil
+            gearServiceExecutable = nil
+            pendingServiceUpdateHolders = []
         }
     }
 

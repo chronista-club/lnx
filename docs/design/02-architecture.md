@@ -23,7 +23,7 @@ spec 01 の「機器と場をつなぐもの（links）」を、**「接続方�
 | **lnx-client** | `crates/lnx-client` | **[actions]** Rust SDK。Vantage Point 等のアプリが `lnx-server` の `gear` channel に接続し、Gear の使用権・引き継ぎ・setup・`SendMidi`・`Present` を行う窓口 | 動く（Step 3 で導入） |
 | **LnxClient（Swift）** | `clients/swift` | **[actions]** Swift Package SDK。Ladyland や Mac 版アプリが `lnx-server` の `gear` channel に接続し、仮想ポート許可表（`NativeAccess`）や Gear 操作を行う窓口 | 動く（Step 3 で導入） |
 | **lnx-server** | `crates/lnx-server` | **[actions]** lnx サーバ（Signal Hub + Router）。LAN 向け `session` / `registry`（`:12730`、Bonjour `_lnx._udp`）、手元用 `pairing`（`:12731`）、および Gear Runtime（`gear` channel、`endpoint.json`、CoreMIDI 独占・仮想ポート bridge・ROTO USB Serial・設定永続化）を 1 プロセスで担う | 動く（design 01 + Step 3 で Gear Runtime 統合） |
-| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版のメインウィンドウは `lnx-server`・`Gear`・`Desk`・`Registry`・`Live Dock`（流れログ / MIDI トレース）を 1 枚に統合したオールインワン・コクピット（`MacCockpitView`）で、メニューバーから `SMAppService` 常駐管理も担う | 動く。Mac 版コクピット（サーバ稼働・Gear ステータス・Desk ライブマップ・Registry・Live Dock）および iOS / iPadOS 常時接続・ペアリング |
+| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版のメインウィンドウは `lnx-server`・`Gear`・`Desk`・`Registry`・`Live Dock`（流れログ / MIDI トレース）を 1 枚に統合したオールインワン・コクピット（`MacCockpitView`）で、メニューバーから `SMAppService` 常駐管理および Sparkle 2 によるアプリ内更新・同梱 `lnx-server` の安全な自動世代交代も担う | 動く。Mac 版コクピット・Sparkle 2 更新・同梱サーバ自動版合わせ・iOS / iPadOS 常時接続 |
 
 ### Signal Hub + Routing の全体像
 
@@ -143,3 +143,4 @@ graph TB
 - 2026-11-28: OS にインストール・署名・常駐する実体（Bundle ID `tech.anycreative.lnx.creare`、LaunchAgent・Application Support `tech.anycreative.lnx-server`）を法人 `tech.anycreative.*` に統一し、`v0.3.0` としてリリースした
 - 2026-12-02: Mac 版 `LnxCreare.app` のメインウィンドウを、従来の疎通確認用の丸（`Pulse`）と分散したサブウィンドウ群から、1 枚でサーバ稼働・Gear ステータス・Desk ライブ配置マップ・Registry・Live Dock（流れログ / MIDI トレース）を一望・操作できるオールインワン・コクピット（`MacCockpitView` + 純粋計算層 `CockpitModel`、`mem_1ChckgwefUMUzxC1NceYHR`）へ刷新した（iPad へは Mac で揉んだあとに展開予定）
 - 2026-12-05: `club-unison` を `2.5.0`（Rust `club-unison = "2.5"` / Swift `2.5.0`）へ更新し、Gear Hub の内部鍵ペア・新規作成時の自己署名証明書（`identity.rs`）を ECDSA P-384、QUIC 鍵交換を耐量子ハイブリッド `X25519MLKEM768` 既定へ移行した（既存のペアリング済み証明書は作り直さずそのまま互換維持）
+- 2026-12-05: Mac 版 `LnxCreare.app` に Sparkle 2（`destinationFilters: [macOS]`、gentle reminders で演奏・作業中の自動モーダル割り込みを禁止しメニュー・コクピットに「更新あり」を表示）と、同梱 `lnx-server` の版が新しくなった際に Gear lease 未使用タイミングで 1 度だけ自動再起動する `bundledServiceUpdate`、および公証済み DMG + EdDSA 署名付き `appcast.xml` 配布スクリプト（`scripts/build-mac-dist.sh`、`mise run mac:dist` / `mac:publish`、`mem_1ChiQq2KrjuYLhSfjyeXQk`）を導入した

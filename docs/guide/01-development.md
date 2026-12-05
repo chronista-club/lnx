@@ -24,7 +24,9 @@ Rust の workspace（`crates/`）と Apple のアプリ（`apps/ios`）を、**m
 | `mise run ios:run` | シミュレータを起こし、ビルド → インストール → 起動 |
 | `mise run mac:run` | Mac 版をビルドして開く（同じターゲットの macOS destination。lnx-server を同梱する） |
 | `mise run mac:install` | Mac 版を Release でビルドして `~/Applications/LnxCreare.app` に入れて開く。LNX サーバの常駐はここから登録する |
-| `mise run mac:test` | Mac 版の単体テスト（`LnxCreareMacTests`: メニューバー、同梱の lnx-server、共有の `LnxCreareTests` も Mac で） |
+| `mise run mac:dist` | Mac 版 `LnxCreare.app` を Developer ID + Hardened Runtime で署名・公証・staple し、`dist/LnxCreare-<ver>.dmg` を作る |
+| `mise run mac:publish` | HEAD の tag に対して公証済み DMG と EdDSA 署名付き `appcast.xml`（Sparkle 2、Keychain account `lnx`）を生成し GitHub Release へ添付する |
+| `mise run mac:test` | Mac 版の単体テスト（`LnxCreareMacTests`: メニューバー、同梱の lnx-server、Sparkle 更新・サービス版合わせ、共有の `LnxCreareTests` も Mac で） |
 
 `ios:test` / `ios:run` / `mac:run` / `mac:install` / `mac:test` は `ios:gen` に依存するので、プロジェクトの生成は自動で走る。
 
@@ -118,6 +120,7 @@ Mac 版 lnx creare は lnx-server を `.app` に同梱し、メニューバー�
 | MIDI トレースを開始 / 見る / 止める | `~/Library/Application Support/tech.anycreative.lnx-server/trace` フラグを置き消しし、`lnx-server` を再起動せずに MIDI トレースの記録をオン／オフする。「開始」「見る」はダッシュボード下部の Live Dock を「MIDI トレース」タブで開く |
 | ログファイルを開く | `~/Library/Logs/lnx-server.log`（lnx-server が `--log-file` で自分で書く。`server:logs` と同じ場所） |
 | iPad をペアリング… | 今の QR の画面を別の窓で。サーバが動いているときだけ |
+| アップデートを確認… / 更新あり（vX.Y.Z） | GitHub Releases の最新 `appcast.xml`（Sparkle 2）を確認して更新・再起動する。定期確認は 1 日 1 回で、作業・演奏中に勝手にダイアログを出さずメニューとコクピット上部に「更新あり」を表示する。アプリ更新後、同梱 `lnx-server` の版が稼働中より新しく、かつどのアプリも Gear lease を握っていなければ自動で再起動して入れ替える（使用中なら解放を待つ） |
 
 ```bash
 mise run server:uninstall   # server:install の常駐が入っていれば先に外す（入っているとメニューは「開始」を出さずに案内する）
@@ -209,6 +212,7 @@ UDID は `xcrun devicectl list devices` で見る。「lnx を探しています
 
 ## Status log
 
+- 2026-12-05: Mac 版に Sparkle 2（gentle reminders、メニューの「アップデートを確認…」・コクピットの「更新あり」）と同梱 `lnx-server` の自動版合わせ（`bundledServiceUpdate`）、および配布・公開タスク（`mise run mac:dist` / `mac:publish`、`scripts/build-mac-dist.sh`）を追加した
 - 2026-12-02: Mac 版のメインウィンドウをオールインワン・コクピット（`MacCockpitView`）へ一本化し、メニューバーの項目を「ダッシュボードを開く」「MIDI トレースを開始 / 見る / 止める」「ログファイルを開く」「iPad をペアリング…」に整理した
 - 2026-11-27: Step 2 / Step 3（`mem_1ChTKjX4gofAKD7vNcWB62`、`mem_1ChTLTLa5yr1LQ2CtNHo8p`）で `crates/lnx-protocol`, `crates/lnx-gear`, `crates/lnx-client`, `clients/swift` を追加し、`club-unison` 2.3 の記載を追記した
 - 2026-11-27: Step 1（`mem_1ChTKAxCNTrpAgXr4XM1Cc`）で旧 `lnx-engine` / `lnx-cli` / Bevy `lnx-creare` を撤去したのに合わせ、Usage と Troubleshooting からそれらのコマンド記載を整理した

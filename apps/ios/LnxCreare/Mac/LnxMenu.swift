@@ -13,6 +13,7 @@ enum LnxWindow {
 struct LnxMenu: View {
     let model: ServerMenuModel
     var logs: GearLogViewModel
+    let updater: AppUpdater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -22,6 +23,9 @@ struct LnxMenu: View {
         }
         if let gearSummary = model.gearSummaryLine {
             Text(gearSummary)
+        }
+        if !model.pendingServiceUpdateHolders.isEmpty, let bundled = model.bundledVersion {
+            Text("サービスの更新待ち（\(model.pendingServiceUpdateHolders.joined(separator: "、")) が使用中）— 空いたら v\(bundled) へ入れ替えます")
         }
         if let error = model.lastError {
             Text("失敗: \(error)")
@@ -67,6 +71,22 @@ struct LnxMenu: View {
             Label { Text("iPad をペアリング…") } icon: { Icon.menuImage(.qrCode) }
         }
         .disabled(!model.phase.isRunning)
+        if let available = updater.availableUpdateVersion {
+            Divider()
+            Button {
+                NSApp.activate()
+                updater.checkForUpdates()
+            } label: {
+                Label { Text("更新あり（v\(available)）— 確認して適用…") } icon: { Icon.menuImage(.arrowClockwise) }
+            }
+        } else if updater.isAvailable {
+            Divider()
+            Button("アップデートを確認…") {
+                NSApp.activate()
+                updater.checkForUpdates()
+            }
+            .disabled(!updater.canCheckForUpdates)
+        }
         Divider()
         Button("lnx creare を終了") { NSApp.terminate(nil) }
             .keyboardShortcut("q")

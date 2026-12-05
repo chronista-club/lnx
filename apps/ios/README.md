@@ -49,7 +49,7 @@ apps/ios/
 │   ├── App/LnxCreareApp.swift  # エントリポイント
 │   ├── Link/                   # LNX への常時接続（LinkSupervisor、UnisonLnxTransport、LnxFinder、LnxProtocol、ペアリングと pin: PairingCode・PinStore・LinkTrust）
 │   ├── Screens/                # 画面（RootView、Connecting、Pairing、QRScanner、LnxHome、RemoteServer、ScreenRoute）
-│   ├── Mac/                    # Mac 版だけ: オールインワン・コクピット（MacCockpitView / CockpitModel）、メニューバー常駐（SMAppService）、Gear 状態・MIDI トレース・Live Dock
+│   ├── Mac/                    # Mac 版だけ: オールインワン・コクピット（MacCockpitView / CockpitModel）、メニューバー常駐（SMAppService）、Sparkle 2 自動更新（AppUpdater / ServiceUpdate）、Gear 状態・MIDI トレース・Live Dock
 │   ├── Model/AppInfo.swift     # 表示名・タグライン・版
 │   └── Resources/Assets.xcassets
 ├── LnxCreareTests/             # 単体テスト（Swift Testing）
