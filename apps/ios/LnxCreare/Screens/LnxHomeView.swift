@@ -3,6 +3,7 @@ import SwiftUI
 /// LNX 自身の画面。心拍が脈打ち、知っているサーバが並ぶ
 struct LnxHomeView: View {
     let supervisor: LinkSupervisor
+    private var langSettings: LanguageSettings { .shared }
     @State private var showingGearDesk = false
     #if os(macOS)
     @State private var offeringPairing = false
@@ -10,12 +11,14 @@ struct LnxHomeView: View {
     @State private var confirmingUnpair = false
     #endif
 
+    private var lang: AppLanguage { langSettings.language }
+
     var body: some View {
         VStack(spacing: 24) {
             header
             HStack(spacing: 16) {
                 #if os(macOS)
-                Button("iPad をペアリング") { offeringPairing = true }
+                Button(L10n.pairIPadButton(lang)) { offeringPairing = true }
                     .accessibilityIdentifier("home.pairIPad")
                 #endif
                 Button("Gear & Desk") { showingGearDesk = true }
@@ -32,7 +35,7 @@ struct LnxHomeView: View {
             #if !os(macOS)
             // 右上のメニューと同じもの。ここにも置く（わかりやすい。裁定 2026-11-04）
             if supervisor.canUnpair {
-                Button("ペアリングを解除") { confirmingUnpair = true }
+                Button(L10n.unpairButton(lang)) { confirmingUnpair = true }
                     .font(.footnote)
                     .tint(.white.opacity(0.5))
                     .accessibilityIdentifier("home.unpair")
@@ -42,7 +45,13 @@ struct LnxHomeView: View {
         .padding(32)
         // 画面いっぱいに広げてから重ねる（VStack は中身の幅に縮むので、そのままだと見出しの右上に乗る）
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .topTrailing) { menu.padding(20) }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 12) {
+                LanguageMenuButton()
+                menu
+            }
+            .padding(20)
+        }
         .sheet(isPresented: $showingGearDesk) {
             GearDeskView { showingGearDesk = false }
                 .preferredColorScheme(.dark)
@@ -54,9 +63,9 @@ struct LnxHomeView: View {
         #else
         // 確認は一段だけ
         .confirmationDialog(unpairQuestion, isPresented: $confirmingUnpair, titleVisibility: .visible) {
-            Button("解除する", role: .destructive) { supervisor.unpair() }
+            Button(L10n.unpairConfirmButton(lang), role: .destructive) { supervisor.unpair() }
         } message: {
-            Text("次につなぐときは、Mac 版の「iPad をペアリング」の QR を読み直します")
+            Text(L10n.unpairMessage(lang))
         }
         #endif
     }
@@ -68,7 +77,7 @@ struct LnxHomeView: View {
         #if os(macOS)
         Menu {
             Button { offeringPairing = true } label: {
-                Label { Text("iPad をペアリング") } icon: { Icon.menuImage(.qrCode) }
+                Label { Text(L10n.pairIPadButton(lang)) } icon: { Icon.menuImage(.qrCode) }
             }
         } label: {
             // macOS の Menu は label を AppKit のボタンに移すとき frame を落とし、素の大きさ（256）で出す。
@@ -79,16 +88,16 @@ struct LnxHomeView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         // label の中の修飾は AppKit へ移すときに落ちうるので、読み上げの名前は Menu 本体に付ける
-        .accessibilityLabel("メニュー")
+        .accessibilityLabel(L10n.menuAccessibility(lang))
         .accessibilityIdentifier("home.menu")
         #else
         if supervisor.canUnpair {
             Menu {
                 Button(role: .destructive) { confirmingUnpair = true } label: {
-                    Label { Text("ペアリングを解除") } icon: { Icon.menuImage(.linkBreak) }
+                    Label { Text(L10n.unpairButton(lang)) } icon: { Icon.menuImage(.linkBreak) }
                 }
             } label: {
-                Icon.view(.dotsThreeCircle, size: 28, label: "メニュー")
+                Icon.view(.dotsThreeCircle, size: 28, label: L10n.menuAccessibility(lang))
                     .foregroundStyle(.white.opacity(0.7))
                     .contentShape(Rectangle())
             }
@@ -111,28 +120,43 @@ struct LnxHomeView: View {
     }
 
     private var unpairQuestion: String {
-        if case .connected(let welcome) = supervisor.state { return "「\(welcome.serverName)」とのペアリングを解除しますか" }
-        return "ペアリングを解除しますか"
+        if case .connected(let welcome) = supervisor.state {
+            return L10n.unpairQuestion(serverName: welcome.serverName, in: lang)
+        }
+        return L10n.unpairQuestion(serverName: nil, in: lang)
     }
 
-    private var heartbeatLine: String { Self.heartbeatText(supervisor.heartbeat) }
+    private var heartbeatLine: String { Self.heartbeatText(supervisor.heartbeat, in: lang) }
 
     /// heartbeat の表記。訳語の「心拍」ではなく、見慣れた heartbeat と書く（mako の依頼 2026-11-24）
     static func heartbeatText(_ beat: Heartbeat?) -> String {
-        guard let beat else { return "heartbeat を待っています" }
+        heartbeatText(beat, in: .ja)
+    }
+
+    static func heartbeatText(_ beat: Heartbeat?, in lang: AppLanguage) -> String {
+        guard let beat else {
+            return L10n.tr(lang, en: "Waiting for heartbeat…", ja: "heartbeat を待っています", de: "Warte auf Heartbeat…")
+        }
         let seconds = beat.uptimeMs / 1000
-        return "heartbeat #\(beat.seq) · 起動から \(seconds / 60) 分 \(seconds % 60) 秒"
+        return switch lang {
+        case .en:
+            "heartbeat #\(beat.seq) · up \(seconds / 60)m \(seconds % 60)s"
+        case .ja:
+            "heartbeat #\(beat.seq) · 起動から \(seconds / 60) 分 \(seconds % 60) 秒"
+        case .de:
+            "heartbeat #\(beat.seq) · Laufzeit \(seconds / 60) Min \(seconds % 60) Sek"
+        }
     }
 
     @ViewBuilder
     private var serverList: some View {
         if supervisor.servers.isEmpty {
-            Text("ほかに知っているサーバはまだありません")
+            Text(L10n.emptyRemoteServers(lang))
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.4))
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text("場にいるサーバ")
+                Text(L10n.tr(lang, en: "Servers on Stage", ja: "場にいるサーバ", de: "Server im Raum"))
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.5))
                 ForEach(supervisor.servers) { server in

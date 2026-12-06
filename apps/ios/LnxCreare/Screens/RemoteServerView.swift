@@ -4,6 +4,7 @@ import SwiftUI
 struct RemoteServerView: View {
     let server: RemoteServer
     let onBack: () -> Void
+    private var langSettings: LanguageSettings { .shared }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -27,7 +28,7 @@ struct RemoteServerView: View {
             Text(server.endpointLabel)
                 .font(.footnote.monospaced())
                 .foregroundStyle(.white.opacity(0.4))
-            Text("この窓はまだ素通し。ここに \(server.kind) の画面が入る")
+            Text(L10n.remotePlaceholder(kind: server.kind, in: langSettings.language))
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.4))
                 .padding(.top, 24)

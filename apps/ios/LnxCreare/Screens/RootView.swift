@@ -37,9 +37,15 @@ struct RootView: View {
             #else
             switch ScreenRoute.resolve(state: supervisor.state, selection: supervisor.selection) {
             case .connecting:
-                ConnectingView(state: supervisor.state, target: supervisor.target) {
-                    supervisor.requestPairing()
-                }
+                ConnectingView(
+                    state: supervisor.state,
+                    target: supervisor.target,
+                    onRepair: { supervisor.requestPairing() },
+                    onPrePair: { code in
+                        pins.save(code.certificate, for: code.serverName)
+                        _ = supervisor.paired(code)
+                    }
+                )
             case .pairing(let name):
                 PairingView(
                     serverName: name,
