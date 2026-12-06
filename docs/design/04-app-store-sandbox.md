@@ -58,4 +58,5 @@ flowchart TD
 
 ## Status log
 
+- 2026-12-06 (`v0.4.0`): Bundle ID `tech.anycreative.lnx` 統一（PR #63）を含めて **`v0.4.0`** としてリリース。
 - 2026-12-06: 初版作成・Active 化（`mem_1ChjKEmCFeYXVvckLfUfXB`）。`LnxCreareAppStore` ターゲット、MAS 用 Entitlements、Rust/Swift 両 `lnx-client` と `lnx-server` の App Group（`3EQKG4B352.tech.anycreative.lnx`）解決、不透明 `AppIcon`、および `scripts/build-appstore.sh`（`mise run ios:testflight` / `mac:testflight`）を実装。
