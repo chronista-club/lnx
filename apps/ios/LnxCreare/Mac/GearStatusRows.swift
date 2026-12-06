@@ -189,4 +189,49 @@ func bundleMatchesClient(bundleID: String, clientID: String) -> Bool {
     let last = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
     return last.lowercased() == clientID.lowercased()
 }
+
+extension GearRow {
+    func displayAssignment(in lang: AppLanguage) -> String {
+        if assignment == "なし" {
+            return L10n.tr(lang, en: "None", ja: "なし", de: "Keine")
+        }
+        return assignment
+    }
+
+    func displayHolder(in lang: AppLanguage) -> String {
+        if holder == "この画面" {
+            return L10n.tr(lang, en: "This window", ja: "この画面", de: "Dieses Fenster")
+        }
+        return holder
+    }
+
+    func displayNote(in lang: AppLanguage) -> String? {
+        guard let note, lang != .ja else { return note }
+        let parts = note.components(separatedBy: " / ").map { part -> String in
+            if part == "エラー" {
+                return L10n.tr(lang, en: "Error", ja: part, de: "Fehler")
+            }
+            if part == "設定中…" {
+                return L10n.tr(lang, en: "Configuring…", ja: part, de: "Konfiguriere…")
+            }
+            if part == "模型なし" {
+                return L10n.tr(lang, en: "No 3D model", ja: part, de: "Kein 3D-Modell")
+            }
+            if part.hasPrefix("設定エラー: ") {
+                let detail = String(part.dropFirst("設定エラー: ".count))
+                return L10n.tr(lang, en: "Config error: \(detail)", ja: part, de: "Konfig.-Fehler: \(detail)")
+            }
+            if part.hasSuffix(" が接続していません") {
+                let app = String(part.dropLast(" が接続していません".count))
+                return L10n.tr(lang, en: "\(app) not connected", ja: part, de: "\(app) nicht verbunden")
+            }
+            if part.hasPrefix("引き継ぎが止まっています（"), part.hasSuffix(" へ）") {
+                let mid = part.dropFirst("引き継ぎが止まっています（".count).dropLast(" へ）".count)
+                return L10n.tr(lang, en: "Handoff stalled (to \(mid))", ja: part, de: "Übergabe hängt (an \(mid))")
+            }
+            return part
+        }
+        return parts.joined(separator: " / ")
+    }
+}
 #endif

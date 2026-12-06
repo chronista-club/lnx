@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Used to scan the pairing QR code displayed by lnx on your Mac.";
+"NSMicrophoneUsageDescription" = "Used to transform ambient sound and instruments into real-time visuals.";
+"NSLocalNetworkUsageDescription" = "Used to discover and connect to lnx servers on your local network.";

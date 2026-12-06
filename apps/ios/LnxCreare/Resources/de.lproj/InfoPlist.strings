@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Wird verwendet, um den Kopplungs-QR-Code von lnx auf Ihrem Mac zu scannen.";
+"NSMicrophoneUsageDescription" = "Wird verwendet, um Umgebungsgeräusche und Musik in Echtzeit-Visuals umzuwandeln.";
+"NSLocalNetworkUsageDescription" = "Wird verwendet, um lnx-Server in Ihrem lokalen Netzwerk zu finden und zu verbinden.";

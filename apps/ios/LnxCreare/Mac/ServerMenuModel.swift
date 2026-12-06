@@ -23,9 +23,10 @@ enum ServerMenuError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .legacyInstalled: "server:install の常駐が入っています。先に mise run server:uninstall で外してください"
+        case .legacyInstalled:
+            "A LaunchAgent from `server:install` is installed. Run `mise run server:uninstall` first."
         case .portTaken(let holder):
-            "\(holder.command)（pid \(holder.pid)）が待ち受け（\(LnxDefaults.port) / \(LnxDefaults.localPort)）を握っています。止めてから開始してください（端末の mise run server:run なら Ctrl-C）"
+            "\(holder.command) (pid \(holder.pid)) is holding port \(LnxDefaults.port) / \(LnxDefaults.localPort). Stop it before starting."
         }
     }
 }
@@ -73,15 +74,28 @@ final class ServerMenuModel {
     }
 
     var gearSummaryLine: String? {
+        gearSummaryLine(in: .ja)
+    }
+
+    func gearSummaryLine(in lang: AppLanguage) -> String? {
         guard phase.isRunning else { return nil }
-        var parts = ["Gear: \(gearSummary.present) 台接続"]
-        if gearSummary.errors > 0 {
-            parts.append("エラー \(gearSummary.errors) 件")
+        switch lang {
+        case .ja:
+            var parts = ["Gear: \(gearSummary.present) 台接続"]
+            if gearSummary.errors > 0 { parts.append("エラー \(gearSummary.errors) 件") }
+            if gearSummary.releasingStuck > 0 { parts.append("引き継ぎ待ち \(gearSummary.releasingStuck) 件") }
+            return parts.joined(separator: " / ")
+        case .en:
+            var parts = ["Gear: \(gearSummary.present) connected"]
+            if gearSummary.errors > 0 { parts.append("\(gearSummary.errors) error(s)") }
+            if gearSummary.releasingStuck > 0 { parts.append("\(gearSummary.releasingStuck) stalled") }
+            return parts.joined(separator: " / ")
+        case .de:
+            var parts = ["Gear: \(gearSummary.present) verbunden"]
+            if gearSummary.errors > 0 { parts.append("\(gearSummary.errors) Fehler") }
+            if gearSummary.releasingStuck > 0 { parts.append("\(gearSummary.releasingStuck) hängend") }
+            return parts.joined(separator: " / ")
         }
-        if gearSummary.releasingStuck > 0 {
-            parts.append("引き継ぎ待ち \(gearSummary.releasingStuck) 件")
-        }
-        return parts.joined(separator: " / ")
     }
 
     func startTrace() {

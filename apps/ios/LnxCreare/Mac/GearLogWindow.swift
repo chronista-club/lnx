@@ -7,6 +7,15 @@ enum GearLogTab: String, CaseIterable, Identifiable {
     case flow = "流れ"
     case trace = "MIDI トレース"
     var id: String { rawValue }
+
+    func title(in lang: AppLanguage) -> String {
+        switch self {
+        case .flow:
+            L10n.tr(lang, en: "Flow", ja: "流れ", de: "Verlauf")
+        case .trace:
+            L10n.tr(lang, en: "MIDI Trace", ja: "MIDI トレース", de: "MIDI-Trace")
+        }
+    }
 }
 
 @MainActor
@@ -74,6 +83,9 @@ struct GearTraceTable: View {
     var tracing: Bool
     var hideClock: Bool
     var onStartTrace: (() -> Void)? = nil
+    private var langSettings: LanguageSettings { .shared }
+
+    private var lang: AppLanguage { langSettings.language }
 
     var body: some View {
         let rows = tail.lines
@@ -85,12 +97,22 @@ struct GearTraceTable: View {
                 Spacer()
                 Text(
                     tracing
-                        ? "MIDI を待っています…（Gear を触ると行が流れます）"
-                        : "MIDI トレースは停止中です。開始すると入出力のバイト列と判定がここに流れます"
+                        ? L10n.tr(
+                            lang,
+                            en: "Waiting for MIDI… (move a controller to stream packets)",
+                            ja: "MIDI を待っています…（Gear を触ると行が流れます）",
+                            de: "Warte auf MIDI… (Controller bewegen, um Pakete zu sehen)"
+                        )
+                        : L10n.tr(
+                            lang,
+                            en: "MIDI Trace is off. Start tracing to inspect raw bytes and lease verdicts.",
+                            ja: "MIDI トレースは停止中です。開始すると入出力のバイト列と判定がここに流れます",
+                            de: "MIDI-Trace ist aus. Starten Sie das Tracing, um Bytes und Status zu prüfen."
+                        )
                 )
                 .foregroundStyle(.secondary)
                 if !tracing, let onStartTrace {
-                    Button("トレースを開始", action: onStartTrace)
+                    Button(L10n.tr(lang, en: "Start Trace", ja: "トレースを開始", de: "Trace starten"), action: onStartTrace)
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                 }
@@ -100,19 +122,19 @@ struct GearTraceTable: View {
         } else {
             ScrollViewReader { proxy in
                 Table(rows) {
-                    TableColumn("時刻") { r in
+                    TableColumn(L10n.tr(lang, en: "Time", ja: "時刻", de: "Zeit")) { r in
                         Text(gearTimeFormatter.string(from: r.time)).foregroundStyle(.secondary)
                     }
                     .width(min: 90, ideal: 100)
-                    TableColumn("向き", value: \.direction).width(min: 60, ideal: 70)
+                    TableColumn(L10n.tr(lang, en: "Dir", ja: "向き", de: "Richtung"), value: \.direction).width(min: 60, ideal: 70)
                     TableColumn("Gear", value: \.gear).width(min: 70, ideal: 90)
                     TableColumn("app", value: \.app).width(min: 60, ideal: 80)
-                    TableColumn("判定") { r in
+                    TableColumn(L10n.tr(lang, en: "Verdict", ja: "判定", de: "Status")) { r in
                         Text(r.verdict).foregroundStyle(gearVerdictColor(r.verdict))
                     }
                     .width(min: 70, ideal: 110)
-                    TableColumn("種類", value: \.kind).width(min: 60, ideal: 80)
-                    TableColumn("バイト列") { r in
+                    TableColumn(L10n.tr(lang, en: "Kind", ja: "種類", de: "Typ"), value: \.kind).width(min: 60, ideal: 80)
+                    TableColumn(L10n.tr(lang, en: "Bytes", ja: "バイト列", de: "Bytes")) { r in
                         Text(r.detail).textSelection(.enabled)
                     }
                 }

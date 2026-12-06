@@ -174,3 +174,4 @@ flowchart LR
   「UI の方針（未決）」の表に圧縮、コアモジュールの構成図は「処理の流れ」の図に畳んだ。現状（SwiftUI が本線、
   Bevy は骨格、Web / MCP は未着手、どれを本線にするかは未決）を事実として書いた
 - 2026-12-06: 表示名を `lnx creare` から **`Lnx Create`** へ改称し、Bundle ID も **`tech.anycreative.lnx`**（旧 `tech.anycreative.lnx.creare`）へ統一（`mem_1ChjK5XawJnDTwUYUY7sL2`）。内部ターゲット名 `LnxCreare` は維持
+- 2026-12-07: Wave 1 先行出荷に向け、3言語対応（`en` 既定 / `ja` / `de`）と、サーバ未接続時でも単体で動くライブ・サウンドウェーブ（マイク／タッチ反応）＋ `Gear & Desk` スタジオ設計ハブを iOS / macOS に導入

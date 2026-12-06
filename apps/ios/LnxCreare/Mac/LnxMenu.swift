@@ -15,23 +15,40 @@ struct LnxMenu: View {
     var logs: GearLogViewModel
     let updater: AppUpdater
     @Environment(\.openWindow) private var openWindow
+    private var langSettings: LanguageSettings { .shared }
+
+    private var lang: AppLanguage { langSettings.language }
 
     var body: some View {
-        Text(model.phase.title)
-        if let detail = model.phase.detail {
+        Text(L10n.phaseTitle(model.phase, in: lang))
+        if let detail = L10n.phaseDetail(model.phase, in: lang) {
             Text(detail)
         }
-        if let gearSummary = model.gearSummaryLine {
+        if let gearSummary = model.gearSummaryLine(in: lang) {
             Text(gearSummary)
         }
         if !model.pendingServiceUpdateHolders.isEmpty, let bundled = model.bundledVersion {
-            Text("サービスの更新待ち（\(model.pendingServiceUpdateHolders.joined(separator: "、")) が使用中）— 空いたら v\(bundled) へ入れ替えます")
+            Text(
+                L10n.tr(
+                    lang,
+                    en: "Service update pending (\(model.pendingServiceUpdateHolders.joined(separator: ", ")) active) — will switch to v\(bundled) when idle",
+                    ja: "サービスの更新待ち（\(model.pendingServiceUpdateHolders.joined(separator: "、")) が使用中）— 空いたら v\(bundled) へ入れ替えます",
+                    de: "Service-Update wartet (\(model.pendingServiceUpdateHolders.joined(separator: ", ")) aktiv) — wechselt im Leerlauf auf v\(bundled)"
+                )
+            )
         }
         if let error = model.lastError {
-            Text("失敗: \(error)")
+            Text(L10n.tr(lang, en: "Error: \(error)", ja: "失敗: \(error)", de: "Fehler: \(error)"))
         }
         if !BundledServer.isInstalled(Bundle.main.bundleURL) {
-            Text("開発用のビルドです。常駐は mise run mac:install で入れた Lnx Create から")
+            Text(
+                L10n.tr(
+                    lang,
+                    en: "Development build. Register background service from Lnx Create installed in Applications.",
+                    ja: "開発用のビルドです。常駐は mise run mac:install で入れた Lnx Create から",
+                    de: "Entwicklungs-Build. Hintergrunddienst bitte über Lnx Create in Programme registrieren."
+                )
+            )
         }
         Divider()
         serverActions
@@ -40,7 +57,11 @@ struct LnxMenu: View {
         Button {
             show(LnxWindow.main)
         } label: {
-            Label { Text("ダッシュボードを開く") } icon: { Icon.menuImage(.appWindow) }
+            Label {
+                Text(L10n.tr(lang, en: "Open Dashboard", ja: "ダッシュボードを開く", de: "Dashboard öffnen"))
+            } icon: {
+                Icon.menuImage(.appWindow)
+            }
         }
         if model.tracing {
             Button {
@@ -48,13 +69,17 @@ struct LnxMenu: View {
                 logs.dockExpanded = true
                 show(LnxWindow.main)
             } label: {
-                Label { Text("MIDI トレースを見る") } icon: { Icon.menuImage(.waveform) }
+                Label {
+                    Text(L10n.tr(lang, en: "View MIDI Trace", ja: "MIDI トレースを見る", de: "MIDI-Trace anzeigen"))
+                } icon: {
+                    Icon.menuImage(.waveform)
+                }
             }
-            Button("MIDI トレースを止める") {
+            Button(L10n.tr(lang, en: "Stop MIDI Trace", ja: "MIDI トレースを止める", de: "MIDI-Trace stoppen")) {
                 model.stopTrace()
             }
         } else {
-            Button("MIDI トレースを開始（開発用）") {
+            Button(L10n.tr(lang, en: "Start MIDI Trace", ja: "MIDI トレースを開始（開発用）", de: "MIDI-Trace starten")) {
                 model.startTrace()
                 logs.tab = .trace
                 logs.dockExpanded = true
@@ -62,34 +87,64 @@ struct LnxMenu: View {
             }
         }
         Button { NSWorkspace.shared.open(BundledServer.logURL) } label: {
-            Label { Text("ログファイルを開く") } icon: { Icon.menuImage(.fileText) }
+            Label {
+                Text(L10n.tr(lang, en: "Open Log File", ja: "ログファイルを開く", de: "Logdatei öffnen"))
+            } icon: {
+                Icon.menuImage(.fileText)
+            }
         }
         .disabled(!FileManager.default.fileExists(atPath: BundledServer.logURL.path))
         Divider()
         // QR は同じ Mac のサーバ（手元用 [::1]:12731）から取るので、動いているときだけ
         Button { show(LnxWindow.pairing) } label: {
-            Label { Text("iPad をペアリング…") } icon: { Icon.menuImage(.qrCode) }
+            Label { Text("\(L10n.pairIPadButton(lang))…") } icon: { Icon.menuImage(.qrCode) }
         }
         .disabled(!model.phase.isRunning)
+        Menu(L10n.languageMenuLabel(lang)) {
+            ForEach(AppLanguage.allCases) { option in
+                Button {
+                    langSettings.language = option
+                } label: {
+                    if lang == option {
+                        Text("✓ \(option.nativeName)")
+                    } else {
+                        Text(option.nativeName)
+                    }
+                }
+            }
+        }
         if let available = updater.availableUpdateVersion {
             Divider()
             Button {
                 NSApp.activate()
                 updater.checkForUpdates()
             } label: {
-                Label { Text("更新あり（v\(available)）— 確認して適用…") } icon: { Icon.menuImage(.arrowClockwise) }
+                Label {
+                    Text(
+                        L10n.tr(
+                            lang,
+                            en: "Update Available (v\(available)) — Review & Install…",
+                            ja: "更新あり（v\(available)）— 確認して適用…",
+                            de: "Update verfügbar (v\(available)) — Prüfen & installieren…"
+                        )
+                    )
+                } icon: {
+                    Icon.menuImage(.arrowClockwise)
+                }
             }
         } else if updater.isAvailable {
             Divider()
-            Button("アップデートを確認…") {
+            Button(L10n.tr(lang, en: "Check for Updates…", ja: "アップデートを確認…", de: "Nach Updates suchen…")) {
                 NSApp.activate()
                 updater.checkForUpdates()
             }
             .disabled(!updater.canCheckForUpdates)
         }
         Divider()
-        Button("Lnx Create を終了") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
+        Button(L10n.tr(lang, en: "Quit Lnx Create", ja: "Lnx Create を終了", de: "Lnx Create beenden")) {
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q")
     }
 
     /// どの状態で何を出すかは ServerPhase.actions（試験はそちら）。server:install の常駐と壊れたビルドは案内（detail）だけ
@@ -99,18 +154,26 @@ struct LnxMenu: View {
             switch action {
             case .start:
                 Button { Task { await model.start() } } label: {
-                    Label { Text("開始") } icon: { Icon.menuImage(.play) }
+                    Label { Text(L10n.startButton(lang)) } icon: { Icon.menuImage(.play) }
                 }
             case .stop:
                 Button { Task { await model.stop() } } label: {
-                    Label { Text(model.phase.stopTitle) } icon: { Icon.menuImage(.stop) }
+                    Label {
+                        Text(
+                            lang == .ja
+                                ? model.phase.stopTitle
+                                : L10n.stopButton(requiresApproval: model.phase == .requiresApproval, in: lang)
+                        )
+                    } icon: {
+                        Icon.menuImage(.stop)
+                    }
                 }
             case .restart:
                 Button { Task { await model.restart() } } label: {
-                    Label { Text("再起動") } icon: { Icon.menuImage(.arrowClockwise) }
+                    Label { Text(L10n.restartButton(lang)) } icon: { Icon.menuImage(.arrowClockwise) }
                 }
             case .openLoginItems:
-                Button("ログイン項目を開く…") { BundledServer.openLoginItems() }
+                Button(L10n.loginItemsButton(lang)) { BundledServer.openLoginItems() }
             }
         }
     }

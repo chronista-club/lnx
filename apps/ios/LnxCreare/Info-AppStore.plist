@@ -10,7 +10,7 @@
 		<string>_lnx._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>同じネットワークにいる lnx サーバを見つけてつなぐために使います。</string>
+	<string>Used to discover and connect to lnx servers on your local network.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

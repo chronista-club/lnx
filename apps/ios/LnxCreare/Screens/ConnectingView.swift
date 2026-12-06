@@ -1,51 +1,227 @@
 import SwiftUI
 
-/// つながるまでの画面。何をしているかだけ、静かに
+/// サーバ未接続時のスタンドアロン・スタジオ＆接続ハブ画面（iOS / iPadOS）。
+/// 外部 Mac サーバや物理 MIDI 機材が無い環境（初回起動や App Review）でも、その場で：
+/// 1) 内蔵マイク／タッチ連動のリアルタイム・サウンドウェーブ（Open and Create）
+/// 2) Gear & Desk 実寸スタジオ配置プランナー（ROTO-CONTROL 等 11 機種）
+/// 3) Mac 連携オンボーディングと手動 QR ペアリング
+/// をすべて操作でき、同じ LAN に lnx サーバが見つかれば自動でライブ接続画面へ昇格する。
 struct ConnectingView: View {
     let state: LinkState
     let target: LinkTarget?
     /// ペアリングをやり直す（LAN の先のときだけ出す）
     var onRepair: () -> Void = {}
+    /// 事前 QR スキャンで証明書 pin を登録する
+    var onPrePair: (PairingCode) -> Void = { _ in }
+
+    private var langSettings: LanguageSettings { .shared }
+    @State private var wave = AudioWaveController()
+    @State private var showingGearDesk = false
+    @State private var showingManualPairing = false
+
+    private var lang: AppLanguage { langSettings.language }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text(AppInfo.name)
-                .font(.system(size: 44, weight: .light, design: .rounded))
-                .foregroundStyle(.white)
-            ProgressView()
-                .tint(.white.opacity(0.7))
-            Text(message)
-                .font(.callout)
-                .foregroundStyle(.white.opacity(0.7))
-                .multilineTextAlignment(.center)
-            if let target {
-                Text(target.displayName)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.white.opacity(0.4))
+        ScrollView {
+            VStack(spacing: 22) {
+                headerBar
+
+                statusBanner
+
+                AudioWaveCard(wave: wave, lang: lang)
+
+                actionGrid
+
+                onboardingCard
             }
-            if case .host? = target, case .reconnecting = state {
-                // pin が合わない（サーバの証明書が変わった）と、ここで回り続ける
-                Button("ペアリングし直す", action: onRepair)
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: $showingGearDesk) {
+            GearDeskView { showingGearDesk = false }
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingManualPairing) {
+            ZStack {
+                Backdrop()
+                PairingView(
+                    serverName: nil,
+                    onPaired: { code in
+                        onPrePair(code)
+                        showingManualPairing = false
+                    },
+                    onCancel: { showingManualPairing = false }
+                )
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private var headerBar: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AppInfo.name)
+                    .font(.system(size: 36, weight: .light, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(L10n.standaloneSubtitle(lang))
                     .font(.footnote)
-                    .tint(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+            Spacer()
+            LanguageMenuButton()
+        }
+    }
+
+    private var statusBanner: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white.opacity(0.75))
+            Text(L10n.connectingStatus(state, target: target, in: lang))
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.80))
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            if case .host? = target, case .reconnecting = state {
+                Button(L10n.repairButton(lang), action: onRepair)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .tint(.white)
                     .accessibilityIdentifier("connecting.repair")
             }
         }
-        .padding()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var message: String {
-        switch state {
-        case .idle:
-            "lnx を探しています"
-        case .connecting(let attempt):
-            attempt <= 1 ? "lnx につないでいます" : "lnx につないでいます（\(attempt) 回目）"
-        case .reconnecting(let attempt, let delay):
-            "つなぎ直します（\(attempt) 回目、\(delay.formatted(.units(allowed: [.seconds], fractionalPart: .hide))) 後）"
-        case .connected:
-            "つながりました"
-        case .needsPairing:
-            "ペアリングが要ります"
+    private var actionGrid: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                gearDeskActionButton
+                manualPairActionButton
+            }
+            VStack(spacing: 10) {
+                gearDeskActionButton
+                manualPairActionButton
+            }
         }
+    }
+
+    private var gearDeskActionButton: some View {
+        Button {
+            showingGearDesk = true
+        } label: {
+            HStack(spacing: 10) {
+                Icon.view(.appWindow, size: 18)
+                    .foregroundStyle(Color.accentColor)
+                Text(L10n.exploreGearDeskButton(count: GearCatalog.entries.count, in: lang))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Icon.view(.caretRight, size: 14)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.accentColor.opacity(0.20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.accentColor.opacity(0.55), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("standalone.gearDesk")
+    }
+
+    private var manualPairActionButton: some View {
+        Button {
+            showingManualPairing = true
+        } label: {
+            HStack(spacing: 10) {
+                Icon.view(.qrCode, size: 18)
+                    .foregroundStyle(.white.opacity(0.9))
+                Text(L10n.pairWithMacButton(lang))
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.white)
+                Spacer()
+                Icon.view(.caretRight, size: 14)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("standalone.pairQR")
+    }
+
+    private var onboardingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.onboardingHowItWorksTitle(lang))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.9))
+            Text(L10n.onboardingStep1(lang))
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(L10n.onboardingStep2(lang))
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color.white.opacity(0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+        )
+    }
+}
+
+/// iOS / macOS 共通のコンパクト 3 言語切替メニュー（EN / 日本語 / Deutsch）
+struct LanguageMenuButton: View {
+    private var langSettings: LanguageSettings { .shared }
+
+    var body: some View {
+        Menu {
+            ForEach(AppLanguage.allCases) { option in
+                Button {
+                    langSettings.language = option
+                } label: {
+                    if langSettings.language == option {
+                        Text("✓ \(option.nativeName)")
+                    } else {
+                        Text(option.nativeName)
+                    }
+                }
+            }
+        } label: {
+            Text(langSettings.language.shortCode)
+                .font(.caption.monospaced().weight(.semibold))
+                .foregroundStyle(.white.opacity(0.88))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.10), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.languageMenuLabel(langSettings.language))
+        .accessibilityIdentifier("app.languageMenu")
     }
 }
