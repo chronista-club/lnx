@@ -143,14 +143,16 @@ final class LinkSupervisor {
         halt()
         state = .idle
         heartbeat = nil
+        servers = []
     }
 
-    /// 今の世代を終わらせる（走っているタスクは以後、状態を書かない）。前の世代の心拍は残さない
+    /// 今の世代を終わらせる（走っているタスクは以後、状態を書かない）。前の世代の心拍・一覧は残さない
     private func halt() {
         epoch += 1
         runner?.cancel()
         runner = nil
         heartbeat = nil
+        servers = []
     }
 
     private func isCurrent(_ epoch: Int) -> Bool {
@@ -183,7 +185,10 @@ final class LinkSupervisor {
                 heartbeatCount = 0
                 state = .connected(welcome)
                 await run(session, epoch: epoch)
-                if isCurrent(epoch) { heartbeat = nil }
+                if isCurrent(epoch) {
+                    heartbeat = nil
+                    servers = []
+                }
             } catch is CancellationError {
                 break
             } catch {

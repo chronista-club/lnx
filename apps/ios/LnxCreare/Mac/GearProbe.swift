@@ -65,8 +65,8 @@ actor GearProbe: GearProbing {
         let task = connecting ?? Task {
             try await Client.connect(
                 endpointURL: url,
-                clientID: "tech.anycreative.lnx.creare.mac",
-                displayName: "lnx creare",
+                clientID: "tech.anycreative.lnx.mac",
+                displayName: AppInfo.name,
                 nativeMIDI: false
             )
         }
@@ -115,8 +115,7 @@ actor GearProbe: GearProbing {
     }
 
     private func gearAssetDir() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/tech.anycreative.lnx-server/gear")
+        LnxPaths.serverStateDirectory().appending(path: "gear")
     }
 
     private func hasAsset(_ id: String) -> Bool {

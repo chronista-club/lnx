@@ -5,7 +5,7 @@ let package = Package(
     name: "LnxClient",
     platforms: [.macOS(.v13), .iOS(.v17)],
     products: [.library(name: "LnxClient", targets: ["LnxClient"])],
-    dependencies: [.package(url: "https://github.com/chronista-club/club-unison.git", from: "2.3.0")],
+    dependencies: [.package(url: "https://github.com/chronista-club/club-unison.git", from: "2.5.0")],
     targets: [
         .target(
             name: "LnxClient",

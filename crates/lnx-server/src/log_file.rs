@@ -12,6 +12,18 @@ pub fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
+/// App Sandbox 内かつ既定の `~/Library/Logs/lnx-server.log` 指定時は、
+/// メインアプリ（LnxCreare）のログビューアからも読めるよう共有 App Group 配下の `Logs/lnx-server.log` に向ける。
+pub fn resolve_log_path(path: &Path, home: Option<&Path>, sandboxed: bool) -> PathBuf {
+    if sandboxed
+        && path == Path::new("~/Library/Logs/lnx-server.log")
+        && let Some(home) = home
+    {
+        return crate::identity::app_group_dir_for_home(home).join("Logs/lnx-server.log");
+    }
+    expand_home(path, home)
+}
+
 /// stdout と stderr を path（追記）へ向ける。println の行も tracing も panic もここに入る。
 /// 何かを書く前（tracing を始める前）に呼ぶ
 pub fn redirect_stdio(path: &Path) -> Result<()> {
@@ -33,4 +45,51 @@ pub fn redirect_stdio(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_resolves_default_log_and_state_dir_into_shared_app_group() {
+        let sandbox_home =
+            Path::new("/Users/makomac/Library/Containers/tech.anycreative.lnx-server/Data");
+        let fallback =
+            Some(sandbox_home.join("Library/Application Support/tech.anycreative.lnx-server"));
+
+        assert_eq!(
+            crate::identity::resolve_default_state_dir(Some(sandbox_home), fallback.clone(), true),
+            Some(PathBuf::from(
+                "/Users/makomac/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/server"
+            ))
+        );
+        assert_eq!(
+            crate::identity::resolve_default_state_dir(
+                Some(Path::new("/Users/makomac")),
+                fallback.clone(),
+                false
+            ),
+            fallback
+        );
+
+        assert_eq!(
+            resolve_log_path(
+                Path::new("~/Library/Logs/lnx-server.log"),
+                Some(sandbox_home),
+                true
+            ),
+            PathBuf::from(
+                "/Users/makomac/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/Logs/lnx-server.log"
+            )
+        );
+        assert_eq!(
+            resolve_log_path(
+                Path::new("~/Library/Logs/lnx-server.log"),
+                Some(Path::new("/Users/makomac")),
+                false
+            ),
+            PathBuf::from("/Users/makomac/Library/Logs/lnx-server.log")
+        );
+    }
 }

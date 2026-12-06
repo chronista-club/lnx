@@ -69,7 +69,8 @@ graph LR
   - `/Applications/Blender.app/Contents/MacOS/Blender --background --python gear/build.py`（`~/Library/Application Support/tech.anycreative.lnx-server/gear/` への USDZ / GLB / JSON / manifest 書き出し）
 - **Apple アプリ（`apps/ios`）**:
   - `LnxCreare/Model/GearDeskModel.swift`: `GearCatalog`（11 種のメーカー・モデル・実寸）と `DeskKdlParser` / `DeskPresets`（`home` / `studio`）
-  - `LnxCreare/Screens/GearDeskView.swift`: Mac / iPad 共通の実寸上面図キャンバスと机別 Gear 一覧
+  - `LnxCreare/Mac/CockpitModel.swift` / `MacCockpitView.swift`: Mac 版コクピット内で実寸上面図に各 Gear のライブ状態（`active` / `waiting` / `releasing` / `presentIdle` / `attention` / `absent`）を投影し、Gear 一覧・Live Dock 絞り込みと双方向に選択連動する
+  - `LnxCreare/Screens/GearDeskView.swift`: iPad 向けの実寸上面図キャンバスと机別 Gear 一覧
 
 ## Status log
 

@@ -275,12 +275,46 @@ pub struct Endpoint {
     pub server_epoch: String,
     pub certificate_der: Vec<u8>,
     pub auth_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Assignment, Lease, Phase};
+
+    #[test]
+    fn endpoint_pid_is_optional_and_skips_when_none() {
+        let legacy = r#"{"protocol_version":1,"port":54321,"server_epoch":"e1","certificate_der":[1,2],"auth_token":"t1"}"#;
+        let parsed: Endpoint = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.pid, None);
+        let serialized = serde_json::to_string(&parsed).unwrap();
+        assert!(!serialized.contains("\"pid\""));
+
+        let with_pid = Endpoint {
+            pid: Some(4242),
+            ..parsed
+        };
+        let roundtrip: Endpoint =
+            serde_json::from_str(&serde_json::to_string(&with_pid).unwrap()).unwrap();
+        assert_eq!(roundtrip.pid, Some(4242));
+    }
+
+    #[test]
+    fn real_user_home_strips_macos_sandbox_container_suffix() {
+        use std::path::Path;
+        assert_eq!(
+            crate::real_user_home(Path::new(
+                "/Users/makomac/Library/Containers/tech.anycreative.lnx/Data"
+            )),
+            Path::new("/Users/makomac")
+        );
+        assert_eq!(
+            crate::real_user_home(Path::new("/Users/makomac")),
+            Path::new("/Users/makomac")
+        );
+    }
 
     #[test]
     fn apply_gear_setup_roundtrips_and_defaults() {

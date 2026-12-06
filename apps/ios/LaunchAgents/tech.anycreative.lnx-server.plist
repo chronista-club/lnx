@@ -35,7 +35,7 @@
     <!-- 「ログイン項目」に lnx creare の名前で出す -->
     <key>AssociatedBundleIdentifiers</key>
     <array>
-        <string>tech.anycreative.lnx.creare</string>
+        <string>tech.anycreative.lnx</string>
     </array>
 </dict>
 </plist>

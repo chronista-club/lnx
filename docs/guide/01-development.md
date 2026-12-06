@@ -24,7 +24,9 @@ Rust の workspace（`crates/`）と Apple のアプリ（`apps/ios`）を、**m
 | `mise run ios:run` | シミュレータを起こし、ビルド → インストール → 起動 |
 | `mise run mac:run` | Mac 版をビルドして開く（同じターゲットの macOS destination。lnx-server を同梱する） |
 | `mise run mac:install` | Mac 版を Release でビルドして `~/Applications/LnxCreare.app` に入れて開く。LNX サーバの常駐はここから登録する |
-| `mise run mac:test` | Mac 版の単体テスト（`LnxCreareMacTests`: メニューバー、同梱の lnx-server、共有の `LnxCreareTests` も Mac で） |
+| `mise run mac:dist` | Mac 版 `LnxCreare.app` を Developer ID + Hardened Runtime で署名・公証・staple し、`dist/LnxCreare-<ver>.dmg` を作る |
+| `mise run mac:publish` | HEAD の tag に対して公証済み DMG と EdDSA 署名付き `appcast.xml`（Sparkle 2、Keychain account `lnx`）を生成し GitHub Release へ添付する |
+| `mise run mac:test` | Mac 版の単体テスト（`LnxCreareMacTests`: メニューバー、同梱の lnx-server、Sparkle 更新・サービス版合わせ、共有の `LnxCreareTests` も Mac で） |
 
 `ios:test` / `ios:run` / `mac:run` / `mac:install` / `mac:test` は `ios:gen` に依存するので、プロジェクトの生成は自動で走る。
 
@@ -35,7 +37,7 @@ Rust の workspace（`crates/`）と Apple のアプリ（`apps/ios`）を、**m
 - **mise**: `.mise.toml` が `xcodegen` / `gh` / `pre-commit` を入れる（`mise install`）。`RUST_LOG=info`、`RUST_BACKTRACE=1` も mise の env
 - **Xcode 27 以上**（iOS 27 SDK）。シミュレータの既定は `iPad Pro 11-inch (M5)` / iOS 27.2（`LNX_IOS_SIM` / `LNX_IOS_OS`）。
   同名の端末が runtime ごとにあるので OS も指定する。Simulator.app が無い Mac でも `simctl` だけで動く
-- **club-unison**: Rust は crates.io の `club-unison` 2.3（`lnx-client` / `lnx-server`）、Swift は Swift Package（`clients/swift` が `from: "2.3.0"`、`apps/ios` が `exactVersion: 2.2.0`）。どちらも初回ビルドで取れる
+- **club-unison**: Rust は crates.io の `club-unison` 2.5（`lnx-client` / `lnx-server`、ECDSA P-384 証明書・耐量子ハイブリッド鍵交換 `X25519MLKEM768` 既定）、Swift は Swift Package（`clients/swift` が `from: "2.5.0"`、`apps/ios` が `exactVersion: 2.5.0`）。どちらも初回ビルドで取れる
 - 低遅延のオーディオ I/F は推奨だが、サーバと lnx creare の接続には要らない（音はまだ出ない）
 
 ## Usage
@@ -114,12 +116,11 @@ Mac 版 lnx creare は lnx-server を `.app` に同梱し、メニューバー�
 | 開始 | `SMAppService.agent(plistName:).register()`。すぐ立ち上がり、ログイン時にも立ち上がる。「システム設定 › 一般 › ログイン項目」に lnx creare の名前で載る。launchd の外のプロセス（端末の `server:run` など）が 12730 / 12731 を握っていれば出さずに案内する（「再起動」も同じ。握られたまま常駐させると KeepAlive で落ち続ける） |
 | 停止 | `unregister()`。launchd が SIGTERM を送り、サーバは goodbye を出して畳む。ログイン時にも立ち上がらない |
 | 再起動 | 解除 → 前のプロセスが launchd から消えるのを待つ（最大 5 秒）→ 登録。同梱の lnx-server を作り直したあとはこれで入れ替える（SDK のヘッダは、実行ファイルや plist を変えたら登録し直すよう求めている（しないと立ち上がらないことがある）） |
-| Gear ステータスを開く | `endpoint.json` から `gear` channel に接続し、認識されているすべての Gear（メーカー・モデル・担当アプリ・握っているアプリ・phase・SETUP 番号や注意）を表で一覧する窓を開く |
-| ログとトレースを開く | `~/Library/Logs/lnx-server.log` を追尾する窓を開く。「流れ」（通常の info / warn ログ）と「MIDI トレース」（向き・Gear・app・判定・種類・バイト列の表）の 2 タブで絞り込み・追従・消去ができる |
-| MIDI トレースを開始 / 止める | `~/Library/Application Support/tech.anycreative.lnx-server/trace` フラグを置き消しし、`lnx-server` を再起動せずに MIDI トレースの記録をオン／オフする |
-| ログを開く | `~/Library/Logs/lnx-server.log`（lnx-server が `--log-file` で自分で書く。`server:logs` と同じ場所） |
+| ダッシュボードを開く | メインのコクピット窓（`MacCockpitView`）を前に出す。1 枚の中にサーバ稼働・heartbeat・開始／停止／再起動、Gear ステータス一覧、Desk ライブ配置マップ（`home` / `studio`）、場のサーバ一覧（Registry）、および折りたたみ式の Live Dock（「流れ」ログ／「MIDI トレース」表・絞り込み）が統合されており、サーバ停止中でもそのまま開いて操作・ログ確認ができる |
+| MIDI トレースを開始 / 見る / 止める | `~/Library/Application Support/tech.anycreative.lnx-server/trace` フラグを置き消しし、`lnx-server` を再起動せずに MIDI トレースの記録をオン／オフする。「開始」「見る」はダッシュボード下部の Live Dock を「MIDI トレース」タブで開く |
+| ログファイルを開く | `~/Library/Logs/lnx-server.log`（lnx-server が `--log-file` で自分で書く。`server:logs` と同じ場所） |
 | iPad をペアリング… | 今の QR の画面を別の窓で。サーバが動いているときだけ |
-| lnx creare の窓を開く | 主の窓（Mac は 1 つだけ）を前に出す |
+| アップデートを確認… / 更新あり（vX.Y.Z） | GitHub Releases の最新 `appcast.xml`（Sparkle 2）を確認して更新・再起動する。定期確認は 1 日 1 回で、作業・演奏中に勝手にダイアログを出さずメニューとコクピット上部に「更新あり」を表示する。アプリ更新後、同梱 `lnx-server` の版が稼働中より新しく、かつどのアプリも Gear lease を握っていなければ自動で再起動して入れ替える（使用中なら解放を待つ） |
 
 ```bash
 mise run server:uninstall   # server:install の常駐が入っていれば先に外す（入っているとメニューは「開始」を出さずに案内する）
@@ -147,6 +148,8 @@ mise run mac:test           # メニューの組み立てと、同梱の中身�
 mise run ios:run                              # iPad シミュレータ
 mise run mac:run                              # Mac 版
 LNX_IOS_SIM="iPhone 17" mise run ios:test     # 端末を変える
+mise run ios:testflight                       # iOS / iPadOS 用 App Store アーカイブ作成 & 検証（-- --upload で TestFlight 送信）
+mise run mac:testflight                       # macOS MAS 用アーカイブ作成 & Sparkle 除外 / App Sandbox 検証（-- --upload で TestFlight 送信）
 
 # Xcode で開く
 cd apps/ios && xcodegen generate && open LnxCreare.xcodeproj
@@ -174,7 +177,7 @@ cd apps/ios
 xcodebuild -project LnxCreare.xcodeproj -scheme LnxCreare -destination 'id=<UDID>' \
   -allowProvisioningUpdates -derivedDataPath build-device build   # 初回は端末をチームに登録する
 xcrun devicectl device install app --device <UDID> build-device/Build/Products/Debug-iphoneos/LnxCreare.app
-xcrun devicectl device process launch --device <UDID> tech.anycreative.lnx.creare
+xcrun devicectl device process launch --device <UDID> tech.anycreative.lnx
 ```
 
 UDID は `xcrun devicectl list devices` で見る。「lnx を探しています」のまま止まるときは、端末の設定でローカルネットワークの許可を確認する（design 01 の「やってはいけない」）。
@@ -211,6 +214,9 @@ UDID は `xcrun devicectl list devices` で見る。「lnx を探しています
 
 ## Status log
 
+- 2026-12-06: iOS / iPadOS および macOS MAS 向けの App Store / TestFlight パイプライン（`LnxCreareAppStore` スキーム、`scripts/build-appstore.sh`、`mise run ios:testflight` / `mac:testflight`）と App Group `3EQKG4B352.tech.anycreative.lnx` 対応を追加した（design 04、`mem_1ChjKEmCFeYXVvckLfUfXB`）
+- 2026-12-05: Mac 版に Sparkle 2（gentle reminders、メニューの「アップデートを確認…」・コクピットの「更新あり」）と同梱 `lnx-server` の自動版合わせ（`bundledServiceUpdate`）、および配布・公開タスク（`mise run mac:dist` / `mac:publish`、`scripts/build-mac-dist.sh`）を追加した
+- 2026-12-02: Mac 版のメインウィンドウをオールインワン・コクピット（`MacCockpitView`）へ一本化し、メニューバーの項目を「ダッシュボードを開く」「MIDI トレースを開始 / 見る / 止める」「ログファイルを開く」「iPad をペアリング…」に整理した
 - 2026-11-27: Step 2 / Step 3（`mem_1ChTKjX4gofAKD7vNcWB62`、`mem_1ChTLTLa5yr1LQ2CtNHo8p`）で `crates/lnx-protocol`, `crates/lnx-gear`, `crates/lnx-client`, `clients/swift` を追加し、`club-unison` 2.3 の記載を追記した
 - 2026-11-27: Step 1（`mem_1ChTKAxCNTrpAgXr4XM1Cc`）で旧 `lnx-engine` / `lnx-cli` / Bevy `lnx-creare` を撤去したのに合わせ、Usage と Troubleshooting からそれらのコマンド記載を整理した
 

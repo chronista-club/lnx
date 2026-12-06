@@ -173,3 +173,4 @@ flowchart LR
 - 2026-11-04: SDG の骨格で `docs/spec/02-creare.md` に移設（Draft のまま）。内容は保ち、UI の技術スタックの詳細は
   「UI の方針（未決）」の表に圧縮、コアモジュールの構成図は「処理の流れ」の図に畳んだ。現状（SwiftUI が本線、
   Bevy は骨格、Web / MCP は未着手、どれを本線にするかは未決）を事実として書いた
+- 2026-12-06: 表示名を `lnx creare` から **`Lnx Create`** へ改称し、Bundle ID も **`tech.anycreative.lnx`**（旧 `tech.anycreative.lnx.creare`）へ統一（`mem_1ChjK5XawJnDTwUYUY7sL2`）。内部ターゲット名 `LnxCreare` は維持

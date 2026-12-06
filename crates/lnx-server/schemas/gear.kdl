@@ -9,7 +9,7 @@ protocol "lnx-gear" version="1.0.0" {
             field "display_name" type="string" required=#true
             field "auth_token" type="string" required=#true
             field "native_midi" type="bool"
-            field "initial_enabled_profiles" type="array<string>"
+            field "initial_enabled_profiles" type="array" items="string"
             returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
         }
         request "Snapshot" {
@@ -31,12 +31,12 @@ protocol "lnx-gear" version="1.0.0" {
             field "gear_id" type="string" required=#true
             field "lease_token" type="string" required=#true
             field "port_name" type="string" required=#true
-            field "bytes" type="array<int>" required=#true
+            field "bytes" type="array" items="int" required=#true
             returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
         }
         request "SetGearSetups" {
             field "gear_id" type="string" required=#true
-            field "setups" type="array<int>" required=#true
+            field "setups" type="array" items="int" required=#true
             returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
         }
         request "SelectSetup" {

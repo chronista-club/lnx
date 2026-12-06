@@ -55,10 +55,11 @@ struct NamingTests {
         #expect(found.isEmpty, "\(found.joined(separator: "\n"))")
     }
 
-    @Test("権限の説明文（Info.plist と project.yml の INFOPLIST_KEY_）に大文字の LNX 単独が無い")
+    @Test("権限の説明文（Info.plist / Info-AppStore.plist と project.yml の INFOPLIST_KEY_）に大文字の LNX 単独が無い")
     func usageDescriptions() throws {
         let plist = try String(contentsOf: Self.appsIOS.appending(path: "LnxCreare/Info.plist"), encoding: .utf8)
-        let strings = plist.matches(of: #/<string>([^<]*)</string>/#).map { String($0.output.1) }
+        let masPlist = try String(contentsOf: Self.appsIOS.appending(path: "LnxCreare/Info-AppStore.plist"), encoding: .utf8)
+        let strings = (plist + "\n" + masPlist).matches(of: #/<string>([^<]*)</string>/#).map { String($0.output.1) }
         let project = try String(contentsOf: Self.appsIOS.appending(path: "project.yml"), encoding: .utf8)
         let keys = project.split(separator: "\n").filter { $0.contains("INFOPLIST_KEY_") }.map(String.init)
         let found = (strings + keys).filter(Self.standaloneLNX(in:))
@@ -70,7 +71,7 @@ struct NamingTests {
         #expect(!Self.standaloneLNX(in: "LnxDefaults"))
         #expect(!Self.standaloneLNX(in: "_lnx._udp"))
         #expect(!Self.standaloneLNX(in: "lnx://pair?v=1"))
-        #expect(!Self.standaloneLNX(in: "tech.anycreative.lnx.creare"))
+        #expect(!Self.standaloneLNX(in: "tech.anycreative.lnx"))
         // 前後を見る条件を試す（ただの "LNX" の検索ならここで引っかかる）
         #expect(!Self.standaloneLNX(in: "LNX_SERVER_ADDR"))
         #expect(!Self.standaloneLNX(in: "LNXKit"))

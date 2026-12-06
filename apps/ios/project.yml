@@ -4,7 +4,7 @@
 name: LnxCreare
 
 options:
-  bundleIdPrefix: tech.anycreative.lnx
+  bundleIdPrefix: tech.anycreative
   deploymentTarget:
     iOS: "27.0"
     macOS: "27.0"
@@ -14,9 +14,12 @@ options:
 packages:
   club-unison:
     url: https://github.com/chronista-club/club-unison.git
-    exactVersion: 2.3.0
+    exactVersion: 2.5.0
   LnxClient:
     path: ../../clients/swift
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.10.0
 
 settings:
   base:
@@ -24,7 +27,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: 3EQKG4B352  # ANYCREATIVE, K.K.
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -36,11 +39,15 @@ targets:
       - path: LnxCreare
         excludes:
           - Info.plist
+          - Info-AppStore.plist
     dependencies:
       - package: club-unison
         product: UnisonClient
       - package: LnxClient
         product: LnxClient
+      - package: Sparkle
+        product: Sparkle
+        destinationFilters: [macOS]
     # Mac 版だけ: lnx-server を .app に同梱し、LaunchAgent の plist を置く（SMAppService が登録する）。iOS では何もしない
     postBuildScripts:
       - name: lnx-server を同梱（macOS）
@@ -48,12 +55,54 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info.plist
         PRODUCT_NAME: LnxCreare
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: lnx creare
+        INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: 周囲の音をビジュアルに変えるために、マイクを使います。
+        INFOPLIST_KEY_NSCameraUsageDescription: lnx の画面に出ているペアリングの QR を読むために、カメラを使います。
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+
+  # App Store / TestFlight 配信ターゲット（iOS / iPadOS / macOS MAS）。
+  # Sparkle をリンクせず（Guideline 2.5.2）、macOS ではメインアプリと同梱 lnx-server の両方を App Sandbox + App Group 化する
+  LnxCreareAppStore:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: LnxCreare
+        excludes:
+          - Info.plist
+          - Info-AppStore.plist
+    dependencies:
+      - package: club-unison
+        product: UnisonClient
+      - package: LnxClient
+        product: LnxClient
+    postBuildScripts:
+      - name: lnx-server を同梱（macOS App Store）
+        script: exec "${PROJECT_DIR}/scripts/embed-lnx-server.sh"
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
+        INFOPLIST_FILE: LnxCreare/Info-AppStore.plist
+        PRODUCT_NAME: LnxCreate
+        LNX_APP_STORE: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LNX_APP_STORE"
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Entitlements/LnxCreare-AppStore-macOS.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]: Entitlements/LnxCreare-AppStore-iOS.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 周囲の音をビジュアルに変えるために、マイクを使います。
         INFOPLIST_KEY_NSCameraUsageDescription: lnx の画面に出ているペアリングの QR を読むために、カメラを使います。
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -76,7 +125,7 @@ targets:
         product: UnisonClient
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.tests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.tests
         GENERATE_INFOPLIST_FILE: YES
 
   # Mac 版の単体テスト。Mac だけのもの（メニューバー、同梱の lnx-server）と、共有の LnxCreareTests を Mac でも回す
@@ -91,9 +140,11 @@ targets:
       - target: LnxCreare
       - package: club-unison
         product: UnisonClient
+      - package: Sparkle
+        product: Sparkle
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.mactests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.mactests
         GENERATE_INFOPLIST_FILE: YES
         # host が iOS と macOS の両方のターゲットなので、XcodeGen は iOS の形（LnxCreare.app/LnxCreare）を付ける。Mac の形に直す
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/LnxCreare.app/Contents/MacOS/LnxCreare
@@ -108,7 +159,7 @@ targets:
       - target: LnxCreare
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.uitests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
@@ -138,3 +189,13 @@ schemes:
       config: Debug
       targets:
         - LnxCreareMacTests
+
+  # App Store / TestFlight アーカイブ用スキーム（iOS / macOS 共通）
+  LnxCreareAppStore:
+    build:
+      targets:
+        LnxCreareAppStore: all
+    run:
+      config: Release
+    archive:
+      config: Release

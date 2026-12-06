@@ -6,7 +6,26 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const PROTOCOL_VERSION: u32 = 1;
+pub const MACOS_APP_GROUP: &str = "3EQKG4B352.tech.anycreative.lnx";
+pub const ENDPOINT_REL_PATH: &str =
+    "Library/Application Support/tech.anycreative.lnx-server/endpoint.json";
 pub mod wire;
+
+/// macOS App Sandbox のコンテナ HOME (`<real_home>/Library/Containers/<bundle-id>/Data`)
+/// からホスト側のユーザー HOME (`<real_home>`) を取り出す。非コンテナならそのまま返す。
+pub fn real_user_home(home: &std::path::Path) -> std::path::PathBuf {
+    if let Some(id_dir) = home.parent()
+        && home.file_name().and_then(|s| s.to_str()) == Some("Data")
+        && let Some(containers) = id_dir.parent()
+        && containers.file_name().and_then(|s| s.to_str()) == Some("Containers")
+        && let Some(library) = containers.parent()
+        && library.file_name().and_then(|s| s.to_str()) == Some("Library")
+        && let Some(real) = library.parent()
+    {
+        return real.to_path_buf();
+    }
+    home.to_path_buf()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assignment {

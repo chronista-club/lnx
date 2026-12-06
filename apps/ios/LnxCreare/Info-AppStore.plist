@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- App Store / TestFlight 用 Info.plist（Sparkle の SU* キーを含めない — Guideline 2.5.2） -->
+	<key>CFBundleName</key>
+	<string>Lnx Create</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_lnx._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>同じネットワークにいる lnx サーバを見つけてつなぐために使います。</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

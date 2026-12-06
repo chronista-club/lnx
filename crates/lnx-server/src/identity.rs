@@ -57,15 +57,21 @@ impl ServerIdentity {
 
 fn create(dir: &Path, cert_path: &Path, key_path: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("{} を作れない", dir.display()))?;
-    // pin は DER のバイト一致だけを見る（SAN は見ない）。SAN は loopback だけで足りる
+    // pin は DER のバイト一致だけを見る（SAN は見ない）。SAN は loopback だけで足りる。
+    // 新規作成時は club-unison v2.5 と揃えて ECDSA P-384 で署名する（既存の P-256 証明書は作り直さずそのまま読む）
     let sans = vec![
         "localhost".to_string(),
         "::1".to_string(),
         "127.0.0.1".to_string(),
     ];
-    let generated = rcgen::generate_simple_self_signed(sans).context("自己署名証明書を作れない")?;
-    write_private(key_path, generated.signing_key.serialize_pem().as_bytes())?;
-    std::fs::write(cert_path, generated.cert.pem())
+    let signing_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384)
+        .context("ECDSA P-384 秘密鍵を作れない")?;
+    let cert = rcgen::CertificateParams::new(sans)
+        .context("証明書パラメータを作れない")?
+        .self_signed(&signing_key)
+        .context("自己署名証明書を作れない")?;
+    write_private(key_path, signing_key.serialize_pem().as_bytes())?;
+    std::fs::write(cert_path, cert.pem())
         .with_context(|| format!("{} に書けない", cert_path.display()))?;
     Ok(())
 }
@@ -87,10 +93,33 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// 既定の置き場（macOS なら ~/Library/Application Support/tech.anycreative.lnx-server）
+/// macOS App Group コンテナ（`<real_home>/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx`）
+pub fn app_group_dir_for_home(home: &Path) -> PathBuf {
+    lnx_protocol::real_user_home(home)
+        .join("Library/Group Containers")
+        .join(lnx_protocol::MACOS_APP_GROUP)
+}
+
+/// App Sandbox 内ではメインアプリと `lnx-server` が別コンテナになるため、共有 App Group 配下の `server/` を使う
+pub fn resolve_default_state_dir(
+    home: Option<&Path>,
+    fallback: Option<PathBuf>,
+    sandboxed: bool,
+) -> Option<PathBuf> {
+    if sandboxed && let Some(home) = home {
+        return Some(app_group_dir_for_home(home).join("server"));
+    }
+    fallback
+}
+
+/// 既定の置き場（非 Sandbox の macOS なら ~/Library/Application Support/tech.anycreative.lnx-server、
+/// App Sandbox 内なら ~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/server）
 pub fn default_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("tech", "anycreative", "lnx-server")
-        .map(|d| d.data_dir().to_path_buf())
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let fallback = directories::ProjectDirs::from("tech", "anycreative", "lnx-server")
+        .map(|d| d.data_dir().to_path_buf());
+    let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+    resolve_default_state_dir(home.as_deref(), fallback, sandboxed)
 }
 
 /// ペアリング用の URL。ios lane と合意した契約:

@@ -21,7 +21,7 @@ struct BundledServerTests {
         // crash だけ立ち上がり直す。SIGTERM で畳んだ（exit 0）ときは起こし直さない
         let keepAlive = try #require(plist["KeepAlive"] as? [String: Any])
         #expect(keepAlive["SuccessfulExit"] as? Bool == false)
-        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == ["tech.anycreative.lnx.creare"])
+        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == ["tech.anycreative.lnx"])
     }
 
     @Test("lnx-server の実行ファイルが Contents/MacOS にあり、走る")
@@ -41,5 +41,33 @@ struct BundledServerTests {
         #expect(out.contains("--local-addr"))
         // plist が渡す --log-file を受ける版が入っている（無い版だと clap が断り、KeepAlive で立て直し続ける）
         #expect(out.contains("--log-file"))
+    }
+
+    @Test("App Sandbox 時は runtime.lock の flock と endpoint.json の pid から稼働状態を組み立てる")
+    func sandboxJobUsesRuntimeLockAndEndpointPid() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lnx-sb-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let epURL = dir.appendingPathComponent("endpoint.json")
+        try Data(#"{"protocol_version":1,"port":55000,"server_epoch":"e1","certificate_der":[1],"auth_token":"t","pid":7788}"#.utf8)
+            .write(to: epURL)
+
+        #expect(BundledServer.sandboxJob(stateDirectory: dir, endpointURL: epURL) == nil)
+
+        let lockFD = Darwin.open(dir.appendingPathComponent("runtime.lock").path, O_CREAT | O_RDWR, 0o600)
+        #expect(lockFD >= 0)
+        defer { Darwin.close(lockFD) }
+        #expect(flock(lockFD, LOCK_EX | LOCK_NB) == 0)
+
+        let job = BundledServer.sandboxJob(stateDirectory: dir, endpointURL: epURL)
+        #expect(job == LaunchdJob(state: "running", pid: 7788, lastExit: nil))
+        #expect(job?.isRunning == true)
+    }
+
+    @Test("Info.plist の CFBundleIdentifier と表示名が tech.anycreative.lnx / Lnx Create")
+    func bundleNamesAreLnxCreate() {
+        #expect(Bundle.main.bundleIdentifier == "tech.anycreative.lnx")
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Lnx Create")
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String == "Lnx Create")
     }
 }

@@ -23,7 +23,7 @@ spec 01 の「機器と場をつなぐもの（links）」を、**「接続方�
 | **lnx-client** | `crates/lnx-client` | **[actions]** Rust SDK。Vantage Point 等のアプリが `lnx-server` の `gear` channel に接続し、Gear の使用権・引き継ぎ・setup・`SendMidi`・`Present` を行う窓口 | 動く（Step 3 で導入） |
 | **LnxClient（Swift）** | `clients/swift` | **[actions]** Swift Package SDK。Ladyland や Mac 版アプリが `lnx-server` の `gear` channel に接続し、仮想ポート許可表（`NativeAccess`）や Gear 操作を行う窓口 | 動く（Step 3 で導入） |
 | **lnx-server** | `crates/lnx-server` | **[actions]** lnx サーバ（Signal Hub + Router）。LAN 向け `session` / `registry`（`:12730`、Bonjour `_lnx._udp`）、手元用 `pairing`（`:12731`）、および Gear Runtime（`gear` channel、`endpoint.json`、CoreMIDI 独占・仮想ポート bridge・ROTO USB Serial・設定永続化）を 1 プロセスで担う | 動く（design 01 + Step 3 で Gear Runtime 統合） |
-| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、iPad が主。一つのターゲットで iOS / macOS。Mac 版はメニューバーから同梱の `lnx-server` を `SMAppService` で常駐管理し、**Gear ステータス一覧・MIDI トレース切り替え・ログとトレース window** を提供する | 動く。接続・名乗り・heartbeat・ペアリング・一覧・画面切り替え・Gear ステータス / トレース / ログ（Step 4 で統合） |
+| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版のメインウィンドウは `lnx-server`・`Gear`・`Desk`・`Registry`・`Live Dock`（流れログ / MIDI トレース）を 1 枚に統合したオールインワン・コクピット（`MacCockpitView`）で、メニューバーから `SMAppService` 常駐管理および Sparkle 2 によるアプリ内更新・同梱 `lnx-server` の安全な自動世代交代も担う | 動く。Mac 版コクピット・Sparkle 2 更新・同梱サーバ自動版合わせ・iOS / iPadOS 常時接続 |
 
 ### Signal Hub + Routing の全体像
 
@@ -104,7 +104,7 @@ graph TB
 | `runtime.rs` | `Broker` と保存設定（`settings.json`）、仮想ポート束縛（`NativeBinding`）、ROTO setup ジョブキューを統合管理する |
 | `service.rs` | Unison の `gear` channel（`schemas/gear.kdl`）を loopback（`[::1]` と `127.0.0.1` の同一ポート）で提供し、`Endpoint`（`endpoint.json`）を出す |
 | `native.rs`, `io_fence.rs` | macOS CoreMIDI の read-only 列挙と CFRunLoop notify スレッド、active lease ごとの仮想 source / destination（`Lnx/…`）ブリッジ生成、SysEx 完了待ち送信、Keystage 接続モードの後始末 |
-| `roto_admin.rs`, `roto_setup.rs` | ROTO-CONTROL の USB Serial admin ポートを介した setup 切り替えと差分書き込み（控え保存つき） |
+| `roto_admin.rs`, `roto_setup.rs` | ROTO-CONTROL の USB Serial admin ポートを介した setup 切り替えと差分書き込み（控え保存つき）。表に出ている setup を `ApplyGearSetup` で書いた場合は、`END CONFIG UPDATE` が保存領域にしか効かないため、同じ Serial セッション内で未割り当ての別 index（`reload_via`）へ一度 `SET SETUP` してから元の setup へ戻し、本体の画面・手応えにも反映済みで完了（`configuring=false`）させる |
 | `settings.rs`, `flow.rs`, `trace.rs` | 原子的な `settings.json` / `endpoint.json` 書き出しと `RuntimeLock`、状態変化の 1 行 info ログ、動的 ON/OFF 可能な MIDI トレース（`lnx_trace` / `LNX_TRACE`） |
 
 ## Implementation
@@ -141,3 +141,7 @@ graph TB
 - 2026-11-27: Step 5（#56、`mem_1ChTQm4n2KdX3Zs3xmEdKK`）として、3D 機材資産（`gear/<id>/gear.json` + `<id>.blend`、`gearlib.py` / `build.py` / `check.py`）と机配置（`config/examples/desk-{home,studio}.kdl`）を `lnx` に合流し、Mac / iPad の `lnx creare` に `GearCatalog`・`DeskKdlParser`・`GearDeskView` を展開した（[design 03](03-gear-and-desk.md)）。続く #57 で Step 3.5〜5 の 3 スタンド並列 deep review 指摘を根治し、ルート `Package.swift` と `lnx_client::Client::default_endpoint_path()` を整備した
 - 2026-11-27: Step 6（`mem_1ChTVF7sokPJFj9Xbo641w`）として、`Ladyland`（chronista-club/ladyland#62）を Swift `LnxClient` + `tech.anycreative.lnx-server/gear` に、`Vantage Point` を Rust `lnx-client` / `lnx-gear` + `tech.anycreative.lnx-server/{endpoint.json,gear}` に切り替え、全 6 Steps の統合を完了した
 - 2026-11-28: OS にインストール・署名・常駐する実体（Bundle ID `tech.anycreative.lnx.creare`、LaunchAgent・Application Support `tech.anycreative.lnx-server`）を法人 `tech.anycreative.*` に統一し、`v0.3.0` としてリリースした
+- 2026-12-02: Mac 版 `LnxCreare.app` のメインウィンドウを、従来の疎通確認用の丸（`Pulse`）と分散したサブウィンドウ群から、1 枚でサーバ稼働・Gear ステータス・Desk ライブ配置マップ・Registry・Live Dock（流れログ / MIDI トレース）を一望・操作できるオールインワン・コクピット（`MacCockpitView` + 純粋計算層 `CockpitModel`、`mem_1ChckgwefUMUzxC1NceYHR`）へ刷新した（iPad へは Mac で揉んだあとに展開予定）
+- 2026-12-05: `club-unison` を `2.5.0`（Rust `club-unison = "2.5"` / Swift `2.5.0`）へ更新し、Gear Hub の内部鍵ペア・新規作成時の自己署名証明書（`identity.rs`）を ECDSA P-384、QUIC 鍵交換を耐量子ハイブリッド `X25519MLKEM768` 既定へ移行した（既存のペアリング済み証明書は作り直さずそのまま互換維持）
+- 2026-12-06: 4 プロダクト統一裁定（`mem_1ChjK5XawJnDTwUYUY7sL2`）により Bundle ID を **`tech.anycreative.lnx`**（旧 `tech.anycreative.lnx.creare`）へ統一し、App Store / TestFlight 配信構成（`LnxCreareAppStore`、MAS での Sparkle 除外・App Sandbox・ROTO serial/USB 権限）と macOS App Group（`3EQKG4B352.tech.anycreative.lnx`）を追加した（詳細は [design 04](04-app-store-sandbox.md)）
+- 2026-12-05: Mac 版 `LnxCreare.app` に Sparkle 2（`destinationFilters: [macOS]`、gentle reminders で演奏・作業中の自動モーダル割り込みを禁止しメニュー・コクピットに「更新あり」を表示）と、同梱 `lnx-server` の版が新しくなった際に Gear lease 未使用タイミングで 1 度だけ自動再起動する `bundledServiceUpdate`、および公証済み DMG + EdDSA 署名付き `appcast.xml` 配布スクリプト（`scripts/build-mac-dist.sh`、`mise run mac:dist` / `mac:publish`、`mem_1ChiQq2KrjuYLhSfjyeXQk`）を導入した

@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import LnxClient
 import ServiceManagement
 
 /// .app に同梱した lnx-server（scripts/embed-lnx-server.sh が入れる）を SMAppService の LaunchAgent として出し入れする。
@@ -10,8 +11,8 @@ struct BundledServer: ServerResidency {
     nonisolated static let plistName = "\(label).plist"
 
     nonisolated private static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
-    /// lnx-server のログ（server:install と同じ場所）
-    nonisolated static var logURL: URL { home.appending(path: "Library/Logs/lnx-server.log") }
+    /// lnx-server のログ（非 Sandbox なら ~/Library/Logs、App Sandbox 内なら共有 App Group の Logs/）
+    nonisolated static var logURL: URL { LnxPaths.serverLogURL() }
     /// server:install が置く plist
     nonisolated static var legacyPlistURL: URL { home.appending(path: "Library/LaunchAgents/\(plistName)") }
 
@@ -19,6 +20,21 @@ struct BundledServer: ServerResidency {
     /// worktree を消すと行き先も無くなるので、常駐は mac:install で Applications に入れた .app から登録する
     nonisolated static func isInstalled(_ app: URL) -> Bool {
         app.deletingLastPathComponent().pathComponents.contains("Applications")
+    }
+
+    /// App Sandbox 内では `launchctl` を呼べないため、共有 App Group の `runtime.lock`（flock）と `endpoint.json` から状態を組み立てる
+    nonisolated static func sandboxJob(stateDirectory: URL, endpointURL: URL) -> LaunchdJob? {
+        guard LnxPaths.isRuntimeLocked(stateDirectory: stateDirectory) else { return nil }
+        let pid: Int32
+        if let data = try? Data(contentsOf: endpointURL),
+           let ep = try? JSONDecoder().decode(ServiceEndpoint.self, from: data),
+           let rawPid = ep.pid
+        {
+            pid = Int32(clamping: rawPid)
+        } else {
+            pid = 0
+        }
+        return LaunchdJob(state: "running", pid: pid, lastExit: nil)
     }
 
     private var service: SMAppService { .agent(plistName: Self.plistName) }
@@ -29,7 +45,8 @@ struct BundledServer: ServerResidency {
     }
 
     func legacyInstalled() -> Bool {
-        FileManager.default.fileExists(atPath: Self.legacyPlistURL.path)
+        guard !LnxPaths.isSandboxed() else { return false }
+        return FileManager.default.fileExists(atPath: Self.legacyPlistURL.path)
     }
 
     func register() throws {
@@ -42,12 +59,19 @@ struct BundledServer: ServerResidency {
     }
 
     func job() async -> LaunchdJob? {
+        if LnxPaths.isSandboxed() {
+            let stateDir = LnxPaths.serverStateDirectory()
+            let stateEp = stateDir.appendingPathComponent("endpoint.json")
+            let epURL = FileManager.default.fileExists(atPath: stateEp.path) ? stateEp : Client.defaultEndpointURL
+            return Self.sandboxJob(stateDirectory: stateDir, endpointURL: epURL)
+        }
         guard let result = await Command.run("/bin/launchctl", ["print", "gui/\(getuid())/\(Self.label)"]),
               result.status == 0 else { return nil }
         return LaunchdJob.parse(result.output)
     }
 
     func listeners() async -> [PortListener] {
+        guard !LnxPaths.isSandboxed() else { return [] }
         // 見つからなければ lsof は 1 で終わる（片方の port だけ見つかったときも）。出力だけを読む
         let ports = [LnxDefaults.port, LnxDefaults.localPort].map { "-iUDP:\($0)" }
         guard let result = await Command.run("/usr/sbin/lsof", ["-nP", "-F", "pcn"] + ports) else { return [] }

@@ -18,7 +18,7 @@ use lnx_server::gear::{
     inventory::PROFILES,
     runtime::Runtime,
     service::Service as GearService,
-    settings::{RuntimeLock, SettingsStore, atomic_write},
+    settings::{RuntimeLock, SettingsStore, atomic_write, atomic_write_shared},
 };
 use lnx_server::identity::{self, ServerIdentity};
 use lnx_server::{DEFAULT_LOCAL_ADDR, DEFAULT_PORT, log_file, serve};
@@ -62,9 +62,14 @@ struct Cli {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     // 何かを書く前に出力を向ける（色の判定も、最初の行もファイル側になる）
+    let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
     if let Some(path) = &cli.log_file {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        log_file::redirect_stdio(&log_file::expand_home(path, home.as_deref()))?;
+        log_file::redirect_stdio(&log_file::resolve_log_path(
+            path,
+            home.as_deref(),
+            sandboxed,
+        ))?;
     }
 
     tracing_subscriber::fmt()
@@ -165,11 +170,23 @@ async fn main() -> Result<()> {
     }
     let gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
     let gear_service = GearService::start(gear_runtime).await?;
-    atomic_write(
-        &state_dir,
-        "endpoint.json",
-        &serde_json::to_vec_pretty(&gear_service.endpoint)?,
-    )?;
+    let endpoint_bytes = serde_json::to_vec_pretty(&gear_service.endpoint)?;
+    atomic_write(&state_dir, "endpoint.json", &endpoint_bytes)?;
+    // 既定 state_dir 稼働時は macOS App Group コンテナにも endpoint.json をミラーし、
+    // App Sandbox 内の他アプリ（Ladyland / DarkNight 等）からも見つけられるようにする
+    let mirrored_group_dir = if cfg!(target_os = "macos") && cli.state_dir.is_none() {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|h| identity::app_group_dir_for_home(&h))
+    } else {
+        None
+    };
+    if let Some(group_dir) = &mirrored_group_dir
+        && let Err(e) = atomic_write_shared(group_dir, "endpoint.json", &endpoint_bytes)
+        && sandboxed
+    {
+        warn!("App Group への endpoint.json 書き出し失敗: {e}");
+    }
     info!(
         "Gear Hub（loopback）: 127.0.0.1:{} / [::1]:{}",
         gear_service.endpoint.port, gear_service.endpoint.port
@@ -191,10 +208,21 @@ async fn main() -> Result<()> {
                 .name("roto-setup".into())
                 .spawn(move || {
                     while setup_running.load(Ordering::Acquire) {
-                        let job = {
+                        let (job, taken) = {
                             let mut r = setups.lock().expect("runtime mutex poisoned");
                             r.plan_setup_switches();
-                            r.next_setup_job()
+                            let job = r.next_setup_job();
+                            // 誰かの席（画面の再ロードで経由しない index）
+                            let taken: Vec<u8> = job
+                                .as_ref()
+                                .map(|j| {
+                                    r.setup_owners(&j.gear_id)
+                                        .into_values()
+                                        .flatten()
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            (job, taken)
                         };
                         if let Some(job) = job {
                             use lnx_server::gear::runtime::SetupAction;
@@ -206,16 +234,24 @@ async fn main() -> Result<()> {
                                     lnx_server::gear::roto_admin::apply_setup(
                                         job.setup,
                                         desired,
+                                        &taken,
                                         &backup_dir,
                                     )
                                     .map(|a| {
+                                        let reload = match a.reloaded_via {
+                                            Some(via) => {
+                                                format!(", screen reloaded via setup {via}")
+                                            }
+                                            None => String::new(),
+                                        };
                                         info!(
-                                            "{}: setup {} written: {} op(s), port open {} ms, {} requests, backup {}",
+                                            "{}: setup {} written: {} op(s), port open {} ms, {} requests{}, backup {}",
                                             job.gear_id,
                                             job.setup,
                                             a.ops,
                                             a.port_open_ms,
                                             a.requests,
+                                            reload,
                                             a.backup.display()
                                         );
                                     })
@@ -294,6 +330,15 @@ async fn main() -> Result<()> {
 
     // 先に endpoint.json を消して新規接続を止め、Gear RPC を閉じてから worker / setup_worker の完了を待つ
     let _ = std::fs::remove_file(state_dir.join("endpoint.json"));
+    if let Some(group_dir) = &mirrored_group_dir {
+        let mirrored_ep = group_dir.join("endpoint.json");
+        if let Ok(bytes) = std::fs::read(&mirrored_ep)
+            && let Ok(parsed) = serde_json::from_slice::<lnx_protocol::wire::Endpoint>(&bytes)
+            && parsed.server_epoch == gear_service.endpoint.server_epoch
+        {
+            let _ = std::fs::remove_file(&mirrored_ep);
+        }
+    }
     let _ = gear_service.shutdown().await;
     running.store(false, Ordering::Release);
     let _ = tokio::task::spawn_blocking(move || {
@@ -330,9 +375,10 @@ const SHUTDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// この機械の名前（既定の名乗りの元）
 fn local_host_name() -> Option<String> {
     #[cfg(target_os = "macos")]
-    if let Ok(out) = std::process::Command::new("scutil")
-        .args(["--get", "LocalHostName"])
-        .output()
+    if std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_none()
+        && let Ok(out) = std::process::Command::new("scutil")
+            .args(["--get", "LocalHostName"])
+            .output()
         && out.status.success()
     {
         let name = String::from_utf8_lossy(&out.stdout).trim().to_string();

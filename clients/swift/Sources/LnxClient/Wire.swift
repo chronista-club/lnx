@@ -292,9 +292,10 @@ public struct ServiceEndpoint: Codable, Sendable {
     public var serverEpoch: String
     public var certificateDER: [UInt8]
     public var authToken: String
+    public var pid: UInt32?
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol_version", port, serverEpoch = "server_epoch"
-        case certificateDER = "certificate_der", authToken = "auth_token"
+        case certificateDER = "certificate_der", authToken = "auth_token", pid
     }
 }
 
