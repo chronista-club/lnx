@@ -121,6 +121,7 @@ impl Service {
             server_epoch: epoch,
             certificate_der: certs[0].as_ref().to_vec(),
             auth_token: token,
+            pid: Some(std::process::id()),
         };
         Ok(Self {
             endpoint,

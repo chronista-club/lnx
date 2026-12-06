@@ -1,4 +1,4 @@
-# lnx creare（iOS）
+# Lnx Create（iOS / macOS）
 
 LNX への入り口となるネイティブアプリ。[spec 02](../../docs/spec/02-creare.md) が言う
 「Native UI = SwiftUI + Rust」の Apple 側の器で、まず iOS から始める。
@@ -22,6 +22,8 @@ mise run ios:run             # シミュレータで起動
 mise run mac:run             # Mac 版をビルドして開く（同じターゲットの macOS destination。lnx-server を同梱）
 mise run mac:install         # Mac 版を ~/Applications に入れて開く（LNX サーバの常駐はここから登録）
 mise run mac:test            # Mac 版の単体テスト（LnxCreareMacTests。共有の LnxCreareTests も Mac で回す）
+mise run ios:testflight      # iOS / iPadOS 版を App Store / TestFlight 向けにアーカイブ・検証（-- --upload で送信）
+mise run mac:testflight      # Mac App Store 版（Sparkle 除外・App Sandbox + App Group）をアーカイブ・検証（-- --upload で送信）
 ```
 
 メイン開発機は iPad。`ios:test` の既定端末は iPad Pro 11-inch (M5)（`.mise.toml` の `LNX_IOS_SIM`）。
@@ -63,7 +65,7 @@ apps/ios/
 
 | 項目 | 値 | 理由 |
 |---|---|---|
-| 表示名 / ターゲット | lnx creare / `LnxCreare` | Bevy 版 `crates/lnx-creare` と同じ看板 |
+| 表示名 / ターゲット | Lnx Create / `LnxCreare` / `LnxCreareAppStore` | `Ladyland` / `Lnx Create` / `DarkNight` / `FloorBurst` の 4 製品と揃えた看板（2026-12-06 裁定。内部ターゲット名は `LnxCreare` を維持） |
 | bundle id | `tech.anycreative.lnx.creare` | OS にインストール・署名・常駐する実体（Bundle ID / LaunchAgent / Application Support / Keychain）は法人 `tech.anycreative.*`（ANYCREATIVE, K.K.）に統一し、プロトコル・スキーマ空間はコミュニティ `club.chronista.*` とする |
 | Team | `3EQKG4B352`（ANYCREATIVE, K.K.） | 有償チーム。iPad に先に入っていたビルドと揃えた（2026-11-04）。Personal Team の `J627YTC8NE`（無料）は、入れるたびに端末で開発元の信頼が要り、プロファイルも 7 日で切れるので使わない |
 | 対応 OS | iOS 27.0 以上、macOS 27.0 以上 | 最新の OS に揃える（mako の裁定 2026-11-04。手元の iPhone / iPad / Mac はすべて 27）。一つのターゲットで iOS と macOS（`supportedDestinations`）。Mac は同じ機械の localhost も接続候補 |

@@ -151,6 +151,7 @@ apps/ios/build/
 apps/ios/build-mac/
 apps/ios/build-mac-test/
 apps/ios/build-dist/
+apps/ios/build-appstore/
 apps/ios/build-device/
 /dist/
 

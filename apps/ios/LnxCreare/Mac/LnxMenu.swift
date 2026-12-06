@@ -31,7 +31,7 @@ struct LnxMenu: View {
             Text("失敗: \(error)")
         }
         if !BundledServer.isInstalled(Bundle.main.bundleURL) {
-            Text("開発用のビルドです。常駐は mise run mac:install で入れた lnx creare から")
+            Text("開発用のビルドです。常駐は mise run mac:install で入れた Lnx Create から")
         }
         Divider()
         serverActions
@@ -88,7 +88,7 @@ struct LnxMenu: View {
             .disabled(!updater.canCheckForUpdates)
         }
         Divider()
-        Button("lnx creare を終了") { NSApp.terminate(nil) }
+        Button("Lnx Create を終了") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 

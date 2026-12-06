@@ -175,3 +175,71 @@ private let sampleSnapshotJSON = #"""
     let presBack = try JSONDecoder().decode(ControlPresentation.self, from: JSONEncoder().encode(pres))
     #expect(presBack == pres)
 }
+
+@Test func endpointPidAndAppGroupPathResolution() throws {
+    let legacyJSON = #"{"protocol_version":1,"port":54321,"server_epoch":"e1","certificate_der":[1,2],"auth_token":"t1"}"#
+    let legacy = try JSONDecoder().decode(ServiceEndpoint.self, from: Data(legacyJSON.utf8))
+    #expect(legacy.pid == nil)
+
+    let withPidJSON = #"{"protocol_version":1,"port":54321,"server_epoch":"e1","certificate_der":[1,2],"auth_token":"t1","pid":4242}"#
+    let withPid = try JSONDecoder().decode(ServiceEndpoint.self, from: Data(withPidJSON.utf8))
+    #expect(withPid.pid == 4242)
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("lnx-paths-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let realHome = root.appendingPathComponent("Users/makomac", isDirectory: true)
+    let sandboxHome = realHome.appendingPathComponent("Library/Containers/tech.anycreative.ladyland/Data", isDirectory: true)
+    #expect(LnxPaths.realUserHome(from: sandboxHome).standardizedFileURL == realHome.standardizedFileURL)
+    #expect(LnxPaths.realUserHome(from: realHome).standardizedFileURL == realHome.standardizedFileURL)
+
+    let groupEp = realHome
+        .appendingPathComponent("Library/Group Containers/\(LnxPaths.macOSAppGroup)/endpoint.json")
+    let stdEp = realHome.appendingPathComponent(LnxPaths.endpointRelativePath)
+    try FileManager.default.createDirectory(at: sandboxHome, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: groupEp.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: stdEp.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+    // 1. Explicit LNX_ENDPOINT_PATH wins
+    let explicit = root.appendingPathComponent("custom-endpoint.json")
+    #expect(
+        LnxPaths.resolveEndpointURL(
+            home: sandboxHome, sandboxed: true, environment: ["LNX_ENDPOINT_PATH": explicit.path]
+        ).standardizedFileURL == explicit.standardizedFileURL
+    )
+
+    // 2. Only App Group endpoint exists -> sandboxed client finds it
+    try Data("{}".utf8).write(to: groupEp)
+    #expect(
+        LnxPaths.resolveEndpointURL(home: sandboxHome, sandboxed: true, environment: [:])
+            .standardizedFileURL == groupEp.standardizedFileURL
+    )
+
+    // 3. Newer mtime wins when both exist
+    Thread.sleep(forTimeInterval: 0.03)
+    try Data("{}".utf8).write(to: stdEp)
+    #expect(
+        LnxPaths.resolveEndpointURL(home: realHome, sandboxed: false, environment: [:])
+            .standardizedFileURL == stdEp.standardizedFileURL
+    )
+    Thread.sleep(forTimeInterval: 0.03)
+    try Data("{}".utf8).write(to: groupEp)
+    #expect(
+        LnxPaths.resolveEndpointURL(home: realHome, sandboxed: false, environment: [:])
+            .standardizedFileURL == groupEp.standardizedFileURL
+    )
+
+    #if os(macOS)
+    let lockDir = root.appendingPathComponent("lock-test", isDirectory: true)
+    try FileManager.default.createDirectory(at: lockDir, withIntermediateDirectories: true)
+    #expect(!LnxPaths.isRuntimeLocked(stateDirectory: lockDir))
+    let lockPath = lockDir.appendingPathComponent("runtime.lock").path
+    let fd = Darwin.open(lockPath, O_CREAT | O_RDWR, 0o600)
+    #expect(fd >= 0)
+    defer { Darwin.close(fd) }
+    #expect(!LnxPaths.isRuntimeLocked(stateDirectory: lockDir))
+    #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+    #expect(LnxPaths.isRuntimeLocked(stateDirectory: lockDir))
+    _ = flock(fd, LOCK_UN)
+    #expect(!LnxPaths.isRuntimeLocked(stateDirectory: lockDir))
+    #endif
+}

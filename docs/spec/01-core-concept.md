@@ -174,3 +174,4 @@ XR 空間での没入型パフォーマンス）、個人的な探求（自分�
 - 2026-11-23: 名前の見せ方を決めた（裁定 mako「いいね。GO」、idea `mem_1ChKHPQeQX8MGazuQCo4gP`）。冒頭で「lnx（リンクス）は、機器と場をつなぐもの」と定義し、
   「名前と表記」を足した。画面の大文字「LNX」単独は「lnx」に（Mac 版のメニュー、接続・ペアリングの画面、権限の説明文）。識別子は変えない
 - 2026-11-28: 逆ドメイン識別子の役割分担を定義（裁定 mako「案2かな。なんか腹落ちした」）。OS にインストール・署名・常駐する実体（Bundle ID `tech.anycreative.lnx.creare`、Keychain `tech.anycreative.lnx.creare.pin`、LaunchAgent・Application Support `tech.anycreative.lnx-server`）は法人 `tech.anycreative.*`（ANYCREATIVE, K.K.）、Unison スキーマ等のプロトコル・コミュニティ空間は `club.chronista.*`（chronista.club）に統一した
+- 2026-12-06: アプリ表示名（`CFBundleDisplayName` / `AppInfo.name` / App Store 製品名）を `lnx creare` から **`Lnx Create`** に更新（裁定 mako「Creareは無いかな？日本人に馴染みがない」「Lnx Createで。４つ並べたのをみた時にしっくりきた」：`Ladyland` / `Lnx Create` / `DarkNight` / `FloorBurst` の 4 製品の並び。Bundle ID `tech.anycreative.lnx.creare` 等の裏側識別子は不変）

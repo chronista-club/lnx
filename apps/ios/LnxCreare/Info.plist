@@ -3,12 +3,16 @@
 <plist version="1.0">
 <dict>
 	<!-- Bonjour で lnx サーバ（_lnx._udp）を探すための宣言。他の INFOPLIST_KEY_* は project.yml 側 -->
+	<key>CFBundleName</key>
+	<string>Lnx Create</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lnx._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>同じネットワークにいる lnx サーバを見つけてつなぐために使います。</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Mac 版 Sparkle 2 自動アップデート（iOS では無視される）。
 	     演奏・作業中に勝手に適用しないよう自動ダウンロード・終了時自動更新は禁止し、gentle reminders で知らせる -->
 	<key>SUFeedURL</key>

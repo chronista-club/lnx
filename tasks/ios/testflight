@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="iOS / iPadOS 版 LnxCreare を App Store / TestFlight 用にアーカイブ・検証する（--upload で TestFlight 送信）"
+
+require_relative "../_lib/lnx"
+
+Lnx.run(File.join(Lnx::ROOT, "scripts", "build-appstore.sh"), "ios", *ARGV)
