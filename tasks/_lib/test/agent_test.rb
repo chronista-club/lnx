@@ -166,7 +166,7 @@ class AgentAppManagedTest < Minitest::Test
   # launchctl print の抜粋（2026-11-05 にこの Mac で読み取り。SMAppService の midistaged と、#38 の plist から載せたもの）
   SMAPP = "gui/501/tech.anycreative.lnx-server = {\n\tactive count = 1\n\tpath = (submitted by smd.353)\n" \
           "\tmanaged_by = com.apple.xpc.ServiceManagement\n\tstate = running\n\n" \
-          "\tparent bundle identifier = tech.anycreative.lnx.creare\n\truns = 1\n\tpid = 69784\n}\n"
+          "\tparent bundle identifier = tech.anycreative.lnx\n\truns = 1\n\tpid = 69784\n}\n"
   PLIST = "gui/501/tech.anycreative.lnx-server = {\n\tactive count = 1\n" \
           "\tpath = /Users/someone/Library/LaunchAgents/tech.anycreative.lnx-server.plist\n" \
           "\tstate = running\n\truns = 1\n\tpid = 100\n}\n"
@@ -174,7 +174,7 @@ class AgentAppManagedTest < Minitest::Test
   def test_parse_state_は持ち主を読む
     st = Lnx::Agent.parse_state(SMAPP)
     assert_equal "com.apple.xpc.ServiceManagement", st[:managed_by]
-    assert_equal "tech.anycreative.lnx.creare", st[:parent_bundle]
+    assert_equal "tech.anycreative.lnx", st[:parent_bundle]
     assert_nil Lnx::Agent.parse_state(PLIST)[:managed_by]
   end
 

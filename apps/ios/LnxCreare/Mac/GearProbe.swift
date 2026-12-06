@@ -65,7 +65,7 @@ actor GearProbe: GearProbing {
         let task = connecting ?? Task {
             try await Client.connect(
                 endpointURL: url,
-                clientID: "tech.anycreative.lnx.creare.mac",
+                clientID: "tech.anycreative.lnx.mac",
                 displayName: AppInfo.name,
                 nativeMIDI: false
             )

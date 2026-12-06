@@ -4,7 +4,7 @@
 name: LnxCreare
 
 options:
-  bundleIdPrefix: tech.anycreative.lnx
+  bundleIdPrefix: tech.anycreative
   deploymentTarget:
     iOS: "27.0"
     macOS: "27.0"
@@ -55,7 +55,7 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info.plist
         PRODUCT_NAME: LnxCreare
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -93,7 +93,7 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info-AppStore.plist
         PRODUCT_NAME: LnxCreate
         LNX_APP_STORE: "1"
@@ -125,7 +125,7 @@ targets:
         product: UnisonClient
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.tests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.tests
         GENERATE_INFOPLIST_FILE: YES
 
   # Mac 版の単体テスト。Mac だけのもの（メニューバー、同梱の lnx-server）と、共有の LnxCreareTests を Mac でも回す
@@ -144,7 +144,7 @@ targets:
         product: Sparkle
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.mactests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.mactests
         GENERATE_INFOPLIST_FILE: YES
         # host が iOS と macOS の両方のターゲットなので、XcodeGen は iOS の形（LnxCreare.app/LnxCreare）を付ける。Mac の形に直す
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/LnxCreare.app/Contents/MacOS/LnxCreare
@@ -159,7 +159,7 @@ targets:
       - target: LnxCreare
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.creare.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.uitests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

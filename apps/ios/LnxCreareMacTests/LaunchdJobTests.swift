@@ -14,7 +14,7 @@ struct LaunchdJobTests {
         \tstate = running
 
         \tprogram identifier = Contents/MacOS/lnx-server (mode: 2)
-        \tparent bundle identifier = tech.anycreative.lnx.creare
+        \tparent bundle identifier = tech.anycreative.lnx
         \truns = 1
         \tpid = 69784
         \tlast exit code = (never exited)

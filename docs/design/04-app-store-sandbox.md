@@ -21,7 +21,7 @@
 
 ### 2. macOS App Sandbox と App Group（`3EQKG4B352.tech.anycreative.lnx`）
 
-MAS 版では `LnxCreare.app`（`tech.anycreative.lnx.creare`）と同梱 `Contents/MacOS/lnx-server`（`tech.anycreative.lnx-server`）、さらに接続クライアントアプリ（`Ladyland`, `DarkNight` 等）がそれぞれ個別の Sandbox コンテナ（`~/Library/Containers/<id>/Data`）に隔離される。
+MAS 版では `LnxCreare.app`（`tech.anycreative.lnx`）と同梱 `Contents/MacOS/lnx-server`（`tech.anycreative.lnx-server`）、さらに接続クライアントアプリ（`Ladyland`, `DarkNight` 等）がそれぞれ個別の Sandbox コンテナ（`~/Library/Containers/<id>/Data`）に隔離される。
 
 ```mermaid
 flowchart TD

@@ -306,7 +306,7 @@ mod tests {
         use std::path::Path;
         assert_eq!(
             crate::real_user_home(Path::new(
-                "/Users/makomac/Library/Containers/tech.anycreative.lnx.creare/Data"
+                "/Users/makomac/Library/Containers/tech.anycreative.lnx/Data"
             )),
             Path::new("/Users/makomac")
         );
