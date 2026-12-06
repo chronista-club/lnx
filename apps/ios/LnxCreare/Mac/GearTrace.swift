@@ -1,11 +1,11 @@
 #if os(macOS)
 import Foundation
+import LnxClient
 
 // MIDI トレース（開発用）のオン／オフ。lnx-server は <state_dir>/trace の有無を毎秒見て切り替える。
 enum GearTrace {
     static var stateDir: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/tech.anycreative.lnx-server")
+        LnxPaths.serverStateDirectory()
     }
     static var flagURL: URL { stateDir.appending(path: "trace") }
 

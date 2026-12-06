@@ -93,10 +93,33 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// 既定の置き場（macOS なら ~/Library/Application Support/tech.anycreative.lnx-server）
+/// macOS App Group コンテナ（`<real_home>/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx`）
+pub fn app_group_dir_for_home(home: &Path) -> PathBuf {
+    lnx_protocol::real_user_home(home)
+        .join("Library/Group Containers")
+        .join(lnx_protocol::MACOS_APP_GROUP)
+}
+
+/// App Sandbox 内ではメインアプリと `lnx-server` が別コンテナになるため、共有 App Group 配下の `server/` を使う
+pub fn resolve_default_state_dir(
+    home: Option<&Path>,
+    fallback: Option<PathBuf>,
+    sandboxed: bool,
+) -> Option<PathBuf> {
+    if sandboxed && let Some(home) = home {
+        return Some(app_group_dir_for_home(home).join("server"));
+    }
+    fallback
+}
+
+/// 既定の置き場（非 Sandbox の macOS なら ~/Library/Application Support/tech.anycreative.lnx-server、
+/// App Sandbox 内なら ~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/server）
 pub fn default_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("tech", "anycreative", "lnx-server")
-        .map(|d| d.data_dir().to_path_buf())
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let fallback = directories::ProjectDirs::from("tech", "anycreative", "lnx-server")
+        .map(|d| d.data_dir().to_path_buf());
+    let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+    resolve_default_state_dir(home.as_deref(), fallback, sandboxed)
 }
 
 /// ペアリング用の URL。ios lane と合意した契約:

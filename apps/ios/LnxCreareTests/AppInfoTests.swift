@@ -4,9 +4,9 @@ import Testing
 /// 看板の値を固定する。テストターゲットがアプリモジュールに届いていることの確認でもある。
 @Suite("AppInfo")
 struct AppInfoTests {
-    @Test("表示名は Bevy 版 lnx-creare のウィンドウタイトルと同じ")
+    @Test("表示名は Lnx Create")
     func displayName() {
-        #expect(AppInfo.name == "lnx creare")
+        #expect(AppInfo.name == "Lnx Create")
     }
 
     @Test("タグラインは README の結びと同じ")

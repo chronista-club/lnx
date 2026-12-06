@@ -319,7 +319,7 @@ struct MacCockpitView: View {
             ))
         }
         if !BundledServer.isInstalled(Bundle.main.bundleURL) {
-            out.append(("開発用のビルドです。SMAppService 常駐の登録は ~/Applications の lnx creare から行います", false))
+            out.append(("開発用のビルドです。SMAppService 常駐の登録は ~/Applications の Lnx Create から行います", false))
         }
         return out
     }

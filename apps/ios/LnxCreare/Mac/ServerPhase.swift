@@ -177,7 +177,7 @@ enum ServerPhase: Equatable, Sendable {
             // 一度も終わっていない・正常終了は、言うことが無い
             if let lastExit, lastExit != "0", lastExit != "(never exited)" { "前の終わり方: \(lastExit)" } else { nil }
         case .off: "開始すると、ログイン時にも立ち上がります"
-        case .requiresApproval: "システム設定 › 一般 › ログイン項目 で lnx creare を許可してください"
+        case .requiresApproval: "システム設定 › 一般 › ログイン項目 で Lnx Create を許可してください"
         case .legacy: "メニューから動かすには、先に mise run server:uninstall で外してください"
         case .broken: "mise run mac:run でビルドし直してください"
         case .portTaken(_, .enabled):

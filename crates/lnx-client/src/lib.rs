@@ -15,12 +15,50 @@ pub struct Client {
 }
 
 impl Client {
-    /// macOS / Unix の既定 endpoint.json パス（`~/Library/Application Support/tech.anycreative.lnx-server/endpoint.json`）
+    /// macOS / Unix の既定 endpoint.json パス。
+    /// `LNX_ENDPOINT_PATH` 環境変数があれば最優先し、無ければ標準パス
+    /// （`~/Library/Application Support/tech.anycreative.lnx-server/endpoint.json`）と
+    /// macOS App Group パス（`~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/endpoint.json`）
+    /// のうち、実在して更新時刻が新しい方を返す。
     pub fn default_endpoint_path() -> Option<std::path::PathBuf> {
-        std::env::var_os("HOME").map(|home| {
-            std::path::PathBuf::from(home)
-                .join("Library/Application Support/tech.anycreative.lnx-server/endpoint.json")
-        })
+        if let Some(explicit) = std::env::var_os("LNX_ENDPOINT_PATH")
+            && !explicit.is_empty()
+        {
+            return Some(std::path::PathBuf::from(explicit));
+        }
+        let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+        let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+        Some(Self::resolve_endpoint_for_home(&home, sandboxed))
+    }
+
+    pub fn resolve_endpoint_for_home(
+        home: &std::path::Path,
+        sandboxed: bool,
+    ) -> std::path::PathBuf {
+        let std_ep = home.join(protocol::ENDPOINT_REL_PATH);
+        let real_home = protocol::real_user_home(home);
+        let group_dir = real_home
+            .join("Library/Group Containers")
+            .join(protocol::MACOS_APP_GROUP);
+        let group_ep = group_dir.join("endpoint.json");
+        let group_server_ep = group_dir.join("server/endpoint.json");
+        let mut candidates = vec![std_ep.clone(), group_ep.clone(), group_server_ep];
+        if real_home != home {
+            candidates.push(real_home.join(protocol::ENDPOINT_REL_PATH));
+        }
+        let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+        for candidate in candidates {
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                if best.as_ref().is_none_or(|(prev, _)| mtime > *prev) {
+                    best = Some((mtime, candidate));
+                }
+            }
+        }
+        if let Some((_, chosen)) = best {
+            return chosen;
+        }
+        if sandboxed { group_ep } else { std_ep }
     }
 
     /// 既定の endpoint.json を読み込む。
@@ -172,5 +210,52 @@ impl Client {
         reply
             .snapshot
             .ok_or_else(|| anyhow::anyhow!("lnx reply missing snapshot"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_resolution_finds_app_group_from_sandboxed_home_and_prefers_newest_mtime() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("lnx-client-ep-{}-{nanos}", std::process::id()));
+        let real_home = root.join("Users/makomac");
+        let sandbox_home = real_home.join("Library/Containers/tech.anycreative.ladyland/Data");
+        let group_ep = real_home
+            .join("Library/Group Containers")
+            .join(protocol::MACOS_APP_GROUP)
+            .join("endpoint.json");
+        let std_ep = real_home.join(protocol::ENDPOINT_REL_PATH);
+
+        std::fs::create_dir_all(&sandbox_home).unwrap();
+        std::fs::create_dir_all(group_ep.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(std_ep.parent().unwrap()).unwrap();
+
+        // 1. Only App Group endpoint exists -> sandboxed client resolves it
+        std::fs::write(&group_ep, b"{}").unwrap();
+        assert_eq!(
+            Client::resolve_endpoint_for_home(&sandbox_home, true),
+            group_ep
+        );
+
+        // 2. Both standard and App Group exist -> newer mtime wins
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&std_ep, b"{}").unwrap();
+        assert_eq!(Client::resolve_endpoint_for_home(&real_home, false), std_ep);
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&group_ep, b"{}").unwrap();
+        assert_eq!(
+            Client::resolve_endpoint_for_home(&real_home, false),
+            group_ep
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

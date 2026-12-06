@@ -30,7 +30,7 @@ struct PairingOfferView: View {
                     .padding(20)
                     .background(.white, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityIdentifier("pairing.qr")
-                Text("iPad の lnx creare で「lnx とペアリング」を開き、この QR を読んでください（\(offer.serverName)）")
+                Text("iPad の Lnx Create で「lnx とペアリング」を開き、この QR を読んでください（\(offer.serverName)）")
                     .font(.callout)
                     .multilineTextAlignment(.center)
                     // 窓（メニューバーの「iPad をペアリング」、windowResizability(.contentSize)）では 1 行に詰めて切れるので、縦に伸ばす

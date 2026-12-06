@@ -112,6 +112,29 @@ pub fn atomic_write(directory: &Path, name: &str, bytes: &[u8]) -> anyhow::Resul
     result
 }
 
+/// App Group ルート（macOS App Sandbox ではルート自体の `chmod` が `EPERM` になる）向けの atomic 書き出し。
+/// 既存ディレクトリへの `set_permissions` を行わず、一時ファイル側を `0o600` で作成して rename する。
+pub fn atomic_write_shared(directory: &Path, name: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    if !directory.exists() {
+        std::fs::create_dir_all(directory)?;
+    }
+    let temporary = directory.join(format!(".{name}.{}", uuid::Uuid::new_v4()));
+    let result = (|| -> anyhow::Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = private_file(&mut options).open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, directory.join(name))?;
+        let _ = sync_dir(directory);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
+}
+
 #[cfg(unix)]
 fn private_dir(directory: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -151,6 +174,27 @@ mod tests {
         assert!(RuntimeLock::acquire(dir.path()).is_err());
         drop(first);
         assert!(RuntimeLock::acquire(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn atomic_write_shared_preserves_existing_parent_permissions_and_sets_0600_on_file() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        atomic_write_shared(dir.path(), "endpoint.json", b"{\"ok\":true}").unwrap();
+        let written = dir.path().join("endpoint.json");
+        assert_eq!(std::fs::read(&written).unwrap(), b"{\"ok\":true}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let parent_mode = std::fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777;
+            let file_mode = std::fs::metadata(&written).unwrap().permissions().mode() & 0o777;
+            assert_eq!(parent_mode, 0o755);
+            assert_eq!(file_mode, 0o600);
+        }
     }
 
     #[test]

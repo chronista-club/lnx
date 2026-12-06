@@ -1,7 +1,9 @@
 #if os(macOS)
-import Combine
 import Foundation
 import Observation
+
+#if canImport(Sparkle) && !LNX_APP_STORE
+import Combine
 import Sparkle
 
 // アプリ本体の更新（Sparkle 2 + gentle reminders）。
@@ -90,4 +92,26 @@ final class AppUpdater: NSObject, @preconcurrency SPUStandardUserDriverDelegate 
         clearAvailableUpdate()
     }
 }
+#else
+// Mac App Store / TestFlight 配信版（Sparkle 非同梱、Guideline 2.5.2 準拠）。更新は App Store に委ねる。
+@MainActor
+@Observable
+final class AppUpdater {
+    let isAvailable = false
+    let canCheckForUpdates = false
+    private(set) var availableUpdateVersion: String?
+
+    static var shouldStartInCurrentEnvironment: Bool { false }
+
+    init(startUpdater: Bool = false) {}
+
+    func checkForUpdates() {}
+
+    func recordScheduledUpdate(handleShowingUpdate: Bool, version: String) {}
+
+    func clearAvailableUpdate() {
+        availableUpdateVersion = nil
+    }
+}
+#endif
 #endif

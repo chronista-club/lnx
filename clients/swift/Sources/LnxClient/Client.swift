@@ -11,9 +11,7 @@ public final class Client: Sendable {
     }
 
     public static var defaultEndpointURL: URL {
-        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent(
-            "Library/Application Support/tech.anycreative.lnx-server/endpoint.json"
-        )
+        LnxPaths.resolveEndpointURL()
     }
 
     /// 常駐サービスの版違いを検出しても停止・上書きしない。

@@ -148,6 +148,8 @@ mise run mac:test           # メニューの組み立てと、同梱の中身�
 mise run ios:run                              # iPad シミュレータ
 mise run mac:run                              # Mac 版
 LNX_IOS_SIM="iPhone 17" mise run ios:test     # 端末を変える
+mise run ios:testflight                       # iOS / iPadOS 用 App Store アーカイブ作成 & 検証（-- --upload で TestFlight 送信）
+mise run mac:testflight                       # macOS MAS 用アーカイブ作成 & Sparkle 除外 / App Sandbox 検証（-- --upload で TestFlight 送信）
 
 # Xcode で開く
 cd apps/ios && xcodegen generate && open LnxCreare.xcodeproj
@@ -212,6 +214,7 @@ UDID は `xcrun devicectl list devices` で見る。「lnx を探しています
 
 ## Status log
 
+- 2026-12-06: iOS / iPadOS および macOS MAS 向けの App Store / TestFlight パイプライン（`LnxCreareAppStore` スキーム、`scripts/build-appstore.sh`、`mise run ios:testflight` / `mac:testflight`）と App Group `3EQKG4B352.tech.anycreative.lnx` 対応を追加した（design 04、`mem_1ChjKEmCFeYXVvckLfUfXB`）
 - 2026-12-05: Mac 版に Sparkle 2（gentle reminders、メニューの「アップデートを確認…」・コクピットの「更新あり」）と同梱 `lnx-server` の自動版合わせ（`bundledServiceUpdate`）、および配布・公開タスク（`mise run mac:dist` / `mac:publish`、`scripts/build-mac-dist.sh`）を追加した
 - 2026-12-02: Mac 版のメインウィンドウをオールインワン・コクピット（`MacCockpitView`）へ一本化し、メニューバーの項目を「ダッシュボードを開く」「MIDI トレースを開始 / 見る / 止める」「ログファイルを開く」「iPad をペアリング…」に整理した
 - 2026-11-27: Step 2 / Step 3（`mem_1ChTKjX4gofAKD7vNcWB62`、`mem_1ChTLTLa5yr1LQ2CtNHo8p`）で `crates/lnx-protocol`, `crates/lnx-gear`, `crates/lnx-client`, `clients/swift` を追加し、`club-unison` 2.3 の記載を追記した
