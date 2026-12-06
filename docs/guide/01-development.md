@@ -177,7 +177,7 @@ cd apps/ios
 xcodebuild -project LnxCreare.xcodeproj -scheme LnxCreare -destination 'id=<UDID>' \
   -allowProvisioningUpdates -derivedDataPath build-device build   # 初回は端末をチームに登録する
 xcrun devicectl device install app --device <UDID> build-device/Build/Products/Debug-iphoneos/LnxCreare.app
-xcrun devicectl device process launch --device <UDID> tech.anycreative.lnx.creare
+xcrun devicectl device process launch --device <UDID> tech.anycreative.lnx
 ```
 
 UDID は `xcrun devicectl list devices` で見る。「lnx を探しています」のまま止まるときは、端末の設定でローカルネットワークの許可を確認する（design 01 の「やってはいけない」）。

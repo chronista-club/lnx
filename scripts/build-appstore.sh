@@ -107,11 +107,16 @@ verify_no_sparkle_or_su_keys() {
         echo "検証失敗: ITSAppUsesNonExemptEncryption が false ではありません ($exempt)" >&2
         exit 1
     fi
-    local display_name bundle_name
+    local display_name bundle_name bundle_id
     display_name="$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$info_plist" 2>/dev/null || true)"
     bundle_name="$(/usr/libexec/PlistBuddy -c "Print :CFBundleName" "$info_plist" 2>/dev/null || true)"
+    bundle_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$info_plist" 2>/dev/null || true)"
     if [ "$display_name" != "Lnx Create" ] || [ "$bundle_name" != "Lnx Create" ]; then
         echo "検証失敗: 表示名が 'Lnx Create' ではありません (CFBundleDisplayName='$display_name', CFBundleName='$bundle_name')" >&2
+        exit 1
+    fi
+    if [ "$bundle_id" != "tech.anycreative.lnx" ]; then
+        echo "検証失敗: CFBundleIdentifier が 'tech.anycreative.lnx' ではありません ('$bundle_id')" >&2
         exit 1
     fi
     if otool -L "$binary_path" | grep -qi "Sparkle"; then

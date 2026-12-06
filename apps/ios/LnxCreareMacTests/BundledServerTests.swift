@@ -21,7 +21,7 @@ struct BundledServerTests {
         // crash だけ立ち上がり直す。SIGTERM で畳んだ（exit 0）ときは起こし直さない
         let keepAlive = try #require(plist["KeepAlive"] as? [String: Any])
         #expect(keepAlive["SuccessfulExit"] as? Bool == false)
-        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == ["tech.anycreative.lnx.creare"])
+        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == ["tech.anycreative.lnx"])
     }
 
     @Test("lnx-server の実行ファイルが Contents/MacOS にあり、走る")
@@ -64,8 +64,9 @@ struct BundledServerTests {
         #expect(job?.isRunning == true)
     }
 
-    @Test("Info.plist の CFBundleDisplayName と CFBundleName がともに Lnx Create")
+    @Test("Info.plist の CFBundleIdentifier と表示名が tech.anycreative.lnx / Lnx Create")
     func bundleNamesAreLnxCreate() {
+        #expect(Bundle.main.bundleIdentifier == "tech.anycreative.lnx")
         #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Lnx Create")
         #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String == "Lnx Create")
     }
