@@ -63,6 +63,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info.plist
         PRODUCT_NAME: LnxCreare
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
@@ -101,6 +107,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info-AppStore.plist
         PRODUCT_NAME: LnxCreate
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
         LNX_APP_STORE: "1"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LNX_APP_STORE"
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Entitlements/LnxCreare-AppStore-macOS.entitlements

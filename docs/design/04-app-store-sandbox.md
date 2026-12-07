@@ -52,6 +52,7 @@ flowchart TD
 
 ## やってはいけない
 
+- **マルチプラットフォーム（`supportedDestinations: [iOS, macOS]`）ターゲットで `LD_RUNPATH_SEARCH_PATHS` を XcodeGen 任せにしない**: iOS が先頭にあると XcodeGen は iOS 用の `@executable_path/Frameworks` のみを出力し、macOS バンドル標準の `@executable_path/../Frameworks` が欠落して `Contents/Frameworks/Sparkle.framework` 等を `dyld` が解決できず起動直後に `SIGABRT` する（`xcodebuild test` は `DYLD_FRAMEWORK_PATH` で隠れてしまう — `mem_1ChmsUSCNXk67MwMGnsKkF`）。必ず `LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]` に `@executable_path/../Frameworks` を明示し、`BundledServerTests` と `scripts/verify-macos-rpaths.sh` で機械検査する。
 - **同梱 `lnx-server` に `com.apple.security.inherit` を付けない**: `SMAppService.agent(plistName:)` は親アプリからの `fork/exec` ではなく `launchd`（PID 1、非 Sandbox）が直接起動する。`inherit` を付けるとログイン時起動で親 Sandbox が存在せず即座にクラッシュする。
 - **`LnxCreareAppStore` に `Sparkle` や `SUFeedURL` を残さない**: App Store Review Guideline 2.5.2 により自己更新フレームワークのリンクはバイナリスキャン段階でリジェクト対象になる。`scripts/build-appstore.sh` で `otool -L` と `Info.plist` を毎回自動検査する。
 - **AppIcon PNG にアルファチャネルを入れない**: iOS App Store は `1024x1024` アイコンに透過情報があると `ITMS-90717` で拒否するため、`CGImageAlphaInfo.noneSkipLast`（不透明 RGB）で生成する。
