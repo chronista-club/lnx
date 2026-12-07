@@ -59,6 +59,7 @@ flowchart TD
 
 ## Status log
 
+- 2026-12-07 (`v0.4.1`): macOS 版の `LC_RPATH` 欠落修正（`@executable_path/../Frameworks` 明示・`BundledServerTests` & `scripts/verify-macos-rpaths.sh` 機械検証ゲート追加 — PR #65、`mem_1ChmsUSCNXk67MwMGnsKkF`）と、Wave 1 先行出荷整備（`EN/JA/DE` 3言語対応・スタンドアロン体験 — PR #64）を含めて **`v0.4.1`** としてリリース。
 - 2026-12-07: Wave 1 先行出荷整備（`four-brothers-two-wave-roadmap-2027`）として、3言語切り替え対応（`English` [`en` 既定] / `日本語` [`ja`] / `Deutsch` [`de`]、`{en,ja,de}.lproj/InfoPlist.strings` + アプリ内即時切替 `LanguageSettings`）と、外部サーバ・実機未接続時の初見／App Review 体験強化（Guideline 4.2 対策：iOS スタンドアロン・サウンドウェーブ `AVAudioEngine` マイク連動＋タッチ波紋・`Gear & Desk` 実寸プランナー・QR 事前登録シート、および Mac 版デモ機材プレビュー `DemoGearPreview`）を追加。
 - 2026-12-06 (`v0.4.0`): Bundle ID `tech.anycreative.lnx` 統一（PR #63）を含めて **`v0.4.0`** としてリリース。
 - 2026-12-06: 初版作成・Active 化（`mem_1ChjKEmCFeYXVvckLfUfXB`）。`LnxCreareAppStore` ターゲット、MAS 用 Entitlements、Rust/Swift 両 `lnx-client` と `lnx-server` の App Group（`3EQKG4B352.tech.anycreative.lnx`）解決、不透明 `AppIcon`、および `scripts/build-appstore.sh`（`mise run ios:testflight` / `mac:testflight`）を実装。
