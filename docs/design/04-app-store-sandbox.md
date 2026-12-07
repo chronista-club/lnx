@@ -52,11 +52,14 @@ flowchart TD
 
 ## やってはいけない
 
+- **マルチプラットフォーム（`supportedDestinations: [iOS, macOS]`）ターゲットで `LD_RUNPATH_SEARCH_PATHS` を XcodeGen 任せにしない**: iOS が先頭にあると XcodeGen は iOS 用の `@executable_path/Frameworks` のみを出力し、macOS バンドル標準の `@executable_path/../Frameworks` が欠落して `Contents/Frameworks/Sparkle.framework` 等を `dyld` が解決できず起動直後に `SIGABRT` する（`xcodebuild test` は `DYLD_FRAMEWORK_PATH` で隠れてしまう — `mem_1ChmsUSCNXk67MwMGnsKkF`）。必ず `LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]` に `@executable_path/../Frameworks` を明示し、`BundledServerTests` と `scripts/verify-macos-rpaths.sh` で機械検査する。
 - **同梱 `lnx-server` に `com.apple.security.inherit` を付けない**: `SMAppService.agent(plistName:)` は親アプリからの `fork/exec` ではなく `launchd`（PID 1、非 Sandbox）が直接起動する。`inherit` を付けるとログイン時起動で親 Sandbox が存在せず即座にクラッシュする。
 - **`LnxCreareAppStore` に `Sparkle` や `SUFeedURL` を残さない**: App Store Review Guideline 2.5.2 により自己更新フレームワークのリンクはバイナリスキャン段階でリジェクト対象になる。`scripts/build-appstore.sh` で `otool -L` と `Info.plist` を毎回自動検査する。
 - **AppIcon PNG にアルファチャネルを入れない**: iOS App Store は `1024x1024` アイコンに透過情報があると `ITMS-90717` で拒否するため、`CGImageAlphaInfo.noneSkipLast`（不透明 RGB）で生成する。
 
 ## Status log
 
+- 2026-12-07 (`v0.4.1`): macOS 版の `LC_RPATH` 欠落修正（`@executable_path/../Frameworks` 明示・`BundledServerTests` & `scripts/verify-macos-rpaths.sh` 機械検証ゲート追加 — PR #65、`mem_1ChmsUSCNXk67MwMGnsKkF`）と、Wave 1 先行出荷整備（`EN/JA/DE` 3言語対応・スタンドアロン体験 — PR #64）を含めて **`v0.4.1`** としてリリース。
+- 2026-12-07: Wave 1 先行出荷整備（`four-brothers-two-wave-roadmap-2027`）として、3言語切り替え対応（`English` [`en` 既定] / `日本語` [`ja`] / `Deutsch` [`de`]、`{en,ja,de}.lproj/InfoPlist.strings` + アプリ内即時切替 `LanguageSettings`）と、外部サーバ・実機未接続時の初見／App Review 体験強化（Guideline 4.2 対策：iOS スタンドアロン・サウンドウェーブ `AVAudioEngine` マイク連動＋タッチ波紋・`Gear & Desk` 実寸プランナー・QR 事前登録シート、および Mac 版デモ機材プレビュー `DemoGearPreview`）を追加。
 - 2026-12-06 (`v0.4.0`): Bundle ID `tech.anycreative.lnx` 統一（PR #63）を含めて **`v0.4.0`** としてリリース。
 - 2026-12-06: 初版作成・Active 化（`mem_1ChjKEmCFeYXVvckLfUfXB`）。`LnxCreareAppStore` ターゲット、MAS 用 Entitlements、Rust/Swift 両 `lnx-client` と `lnx-server` の App Group（`3EQKG4B352.tech.anycreative.lnx`）解決、不透明 `AppIcon`、および `scripts/build-appstore.sh`（`mise run ios:testflight` / `mac:testflight`）を実装。

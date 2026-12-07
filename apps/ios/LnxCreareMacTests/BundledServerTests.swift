@@ -70,4 +70,101 @@ struct BundledServerTests {
         #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Lnx Create")
         #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String == "Lnx Create")
     }
+
+    @Test("Mac アプリ本体の LC_RPATH に @executable_path/../Frameworks が入り、全 @rpath 依存が .app 内で解決できる")
+    func executableRpathsResolveEmbeddedFrameworksWithoutDyldEnv() async throws {
+        let appRealPath = app.resolvingSymlinksInPath().path
+        let execURL = try #require(Bundle.main.executableURL).resolvingSymlinksInPath()
+        let execDir = execURL.deletingLastPathComponent()
+
+        func extractRpaths(from binaryURL: URL) async throws -> [String] {
+            let loadCmds = try #require(await Command.run("/usr/bin/otool", ["-l", binaryURL.path]))
+            #expect(loadCmds.status == 0)
+            var result: [String] = []
+            let lines = loadCmds.output.components(separatedBy: "\n")
+            for (idx, line) in lines.enumerated() where line.contains("cmd LC_RPATH") {
+                for lookahead in lines[(idx + 1)..<min(lines.count, idx + 5)] {
+                    let trimmed = lookahead.trimmingCharacters(in: .whitespaces)
+                    if trimmed.hasPrefix("path ") {
+                        let raw = String(trimmed.dropFirst("path ".count))
+                        let path = raw.components(separatedBy: " (offset ").first ?? raw
+                        result.append(path)
+                        break
+                    }
+                }
+            }
+            return result
+        }
+
+        func extractSelfInstallName(from binaryURL: URL) async throws -> String? {
+            let idOut = try #require(await Command.run("/usr/bin/otool", ["-D", binaryURL.path]))
+            guard idOut.status == 0 else { return nil }
+            let lines = idOut.output
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return lines.count >= 2 ? lines[1] : nil
+        }
+
+        let execRpaths = try await extractRpaths(from: execURL)
+        #expect(
+            execRpaths.contains("@executable_path/../Frameworks"),
+            "macOS バンドルは Contents/Frameworks を解決するため @executable_path/../Frameworks が必須（現在: \(execRpaths)）"
+        )
+
+        // Debug ビルド (ENABLE_DEBUG_DYLIB=YES) では実行ファイルが stub になり、実体のリンク依存は <Exec>.debug.dylib に入る
+        var binaries: [URL] = [execURL]
+        let debugDylibURL = execDir.appendingPathComponent("\(execURL.lastPathComponent).debug.dylib")
+        if FileManager.default.fileExists(atPath: debugDylibURL.path) {
+            binaries.append(debugDylibURL.resolvingSymlinksInPath())
+        }
+
+        var sawSparkle = false
+        for binURL in binaries {
+            let ownRpaths = binURL == execURL ? execRpaths : try await extractRpaths(from: binURL)
+            // DerivedData 等の絶対 LC_RPATH を除外し、バンドル相対 (@executable_path / @loader_path) のみで解決できるか検証する
+            let bundleRelativeRpaths = (execRpaths + ownRpaths).filter {
+                $0.hasPrefix("@executable_path") || $0.hasPrefix("@loader_path")
+            }
+            let selfInstallName = try await extractSelfInstallName(from: binURL)
+
+            let linked = try #require(await Command.run("/usr/bin/otool", ["-L", binURL.path]))
+            #expect(linked.status == 0)
+            let rpathDeps = linked.output
+                .components(separatedBy: "\n")
+                .dropFirst()
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .compactMap { $0.components(separatedBy: " (").first }
+                .filter { $0.hasPrefix("@rpath/") && $0 != selfInstallName }
+
+            let loaderDir = binURL.deletingLastPathComponent().path
+            for dep in rpathDeps {
+                if dep.hasPrefix("@rpath/Sparkle.framework/") {
+                    sawSparkle = true
+                }
+                let suffix = String(dep.dropFirst("@rpath/".count))
+                let resolved = bundleRelativeRpaths.contains { rpath in
+                    let base: String
+                    if rpath.hasPrefix("@executable_path") {
+                        base = execDir.path + String(rpath.dropFirst("@executable_path".count))
+                    } else if rpath.hasPrefix("@loader_path") {
+                        base = loaderDir + String(rpath.dropFirst("@loader_path".count))
+                    } else {
+                        return false
+                    }
+                    let candidate = URL(fileURLWithPath: base)
+                        .appendingPathComponent(suffix)
+                        .resolvingSymlinksInPath()
+                    return FileManager.default.fileExists(atPath: candidate.path)
+                        && candidate.path.hasPrefix(appRealPath + "/")
+                }
+                #expect(
+                    resolved,
+                    "\(binURL.lastPathComponent) の \(dep) が .app 内のバンドル相対 LC_RPATH (\(bundleRelativeRpaths)) だけで解決できません"
+                )
+            }
+        }
+
+        #expect(sawSparkle, "LnxCreare (macOS) は @rpath/Sparkle.framework をリンクしているはず")
+    }
 }

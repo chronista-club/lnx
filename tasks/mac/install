@@ -47,8 +47,23 @@ end
 staging = "#{dest}.new"
 FileUtils.rm_rf(staging)
 Lnx.run("ditto", built, staging)
+Lnx.run(File.join(Lnx::ROOT, "scripts", "verify-macos-rpaths.sh"), staging)
 FileUtils.rm_rf(dest)
 File.rename(staging, dest)
 puts "入れた: #{dest}"
-puts "常駐はこの lnx creare のメニューバー（LNX）から「開始」。常駐中に入れ直したら「再起動」で新しい lnx-server に入れ替わる"
+puts "常駐はこの Lnx Create のメニューバー（lnx）から「開始」。常駐中に入れ直したら「再起動」で新しい lnx-server に入れ替わる"
 Lnx.run("open", dest)
+
+# open は LaunchServices への非同期依頼だけで 0 を返すため、dyld 即死を見逃さないよう生存を確かめる
+alive = false
+deadline = Time.now + 5
+while Time.now < deadline
+  running = `ps -axo pid=,args=`.lines.any? { |line| line.strip.split(" ", 2)[1] == executable }
+  if running
+    sleep 0.4
+    alive = `ps -axo pid=,args=`.lines.any? { |line| line.strip.split(" ", 2)[1] == executable }
+    break if alive
+  end
+  sleep 0.1
+end
+abort("起動失敗: #{dest} が起動直後に終了しました（CrashReporter / Console を確認してください）") unless alive

@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "lnx の画面に出ているペアリングの QR を読むために、カメラを使います。";
+"NSMicrophoneUsageDescription" = "周囲の音をビジュアルに変えるために、マイクを使います。";
+"NSLocalNetworkUsageDescription" = "同じネットワークにいる lnx サーバを見つけてつなぐために使います。";

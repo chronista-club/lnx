@@ -25,7 +25,8 @@ struct CockpitHeaderSnapshot: Sendable, Equatable {
         heartbeat: Heartbeat?,
         serviceVersion: String?,
         gearRows: [GearRow],
-        summary: GearSummary
+        summary: GearSummary,
+        in lang: AppLanguage = .ja
     ) -> CockpitHeaderSnapshot {
         let (tone, badge): (CockpitStatusTone, String) = switch phase {
         case .running:
@@ -75,7 +76,7 @@ struct CockpitHeaderSnapshot: Sendable, Equatable {
                 heartbeatLine = String(format: "heartbeat #%d · %dm %02ds", beat.seq, m, s)
             }
         } else if phase.isRunning {
-            heartbeatLine = "heartbeat 待機中"
+            heartbeatLine = L10n.tr(lang, en: "Waiting for heartbeat…", ja: "heartbeat 待機中", de: "Warte auf Heartbeat…")
         } else {
             heartbeatLine = nil
         }
@@ -110,12 +111,26 @@ enum DeskGearLiveState: Sendable, Equatable {
     case absent
 
     var badgeText: String? {
+        badgeText(in: .ja)
+    }
+
+    func badgeText(in lang: AppLanguage) -> String? {
         switch self {
         case .active(let holder): holder
-        case .waiting(let app): app.map { "\($0) 待" } ?? "待機"
-        case .releasing(let to): to.map { "→ \($0)" } ?? "解放中"
+        case .waiting(let app):
+            if let app {
+                L10n.tr(lang, en: "\(app) wait", ja: "\(app) 待", de: "\(app) wart.")
+            } else {
+                L10n.tr(lang, en: "Waiting", ja: "待機", de: "Wartend")
+            }
+        case .releasing(let to):
+            if let to {
+                "→ \(to)"
+            } else {
+                L10n.tr(lang, en: "Releasing", ja: "解放中", de: "Freigabe")
+            }
         case .presentIdle: nil
-        case .attention: "要確認"
+        case .attention: L10n.tr(lang, en: "Check", ja: "要確認", de: "Prüfen")
         case .absent: nil
         }
     }

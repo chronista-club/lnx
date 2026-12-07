@@ -55,14 +55,34 @@ struct NamingTests {
         #expect(found.isEmpty, "\(found.joined(separator: "\n"))")
     }
 
-    @Test("権限の説明文（Info.plist / Info-AppStore.plist と project.yml の INFOPLIST_KEY_）に大文字の LNX 単独が無い")
+    @Test("権限の説明文（Info.plist / Info-AppStore.plist / InfoPlist.strings 3言語 と project.yml の INFOPLIST_KEY_）に大文字の LNX 単独が無い")
     func usageDescriptions() throws {
         let plist = try String(contentsOf: Self.appsIOS.appending(path: "LnxCreare/Info.plist"), encoding: .utf8)
         let masPlist = try String(contentsOf: Self.appsIOS.appending(path: "LnxCreare/Info-AppStore.plist"), encoding: .utf8)
         let strings = (plist + "\n" + masPlist).matches(of: #/<string>([^<]*)</string>/#).map { String($0.output.1) }
         let project = try String(contentsOf: Self.appsIOS.appending(path: "project.yml"), encoding: .utf8)
         let keys = project.split(separator: "\n").filter { $0.contains("INFOPLIST_KEY_") }.map(String.init)
-        let found = (strings + keys).filter(Self.standaloneLNX(in:))
+
+        var localizedValues: [String] = []
+        for lang in ["en", "ja", "de"] {
+            let url = Self.appsIOS.appending(path: "LnxCreare/Resources/\(lang).lproj/InfoPlist.strings")
+            let data = try Data(contentsOf: url)
+            let dict = try #require(
+                try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String],
+                "Failed to parse \(lang).lproj/InfoPlist.strings"
+            )
+            for requiredKey in [
+                "NSCameraUsageDescription",
+                "NSMicrophoneUsageDescription",
+                "NSLocalNetworkUsageDescription",
+            ] {
+                let value = try #require(dict[requiredKey], "Missing \(requiredKey) in \(lang)")
+                #expect(!value.isEmpty)
+                localizedValues.append(value)
+            }
+        }
+
+        let found = (strings + keys + localizedValues).filter(Self.standaloneLNX(in:))
         #expect(found.isEmpty, "\(found.joined(separator: "\n"))")
     }
 

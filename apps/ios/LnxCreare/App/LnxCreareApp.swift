@@ -3,6 +3,7 @@ import SwiftUI
 /// lnx creare — LNX への入り口。開いたら、すぐ場につながる。
 @main
 struct LnxCreareApp: App {
+    @State private var languageSettings = LanguageSettings.shared
     #if os(macOS)
     /// メニューバーとコクピットが共有する lnx サーバ・Gear・ログ・更新の状態
     @State private var server: ServerMenuModel
@@ -31,7 +32,7 @@ struct LnxCreareApp: App {
             RootView(server: server, logs: gearLogs, updater: updater)
         }
         .defaultSize(width: 1160, height: 780)
-        Window("iPad をペアリング", id: LnxWindow.pairing) {
+        Window(L10n.pairIPadButton(languageSettings.language), id: LnxWindow.pairing) {
             PairingWindow()
         }
         .windowResizability(.contentSize)

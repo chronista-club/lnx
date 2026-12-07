@@ -256,7 +256,8 @@ build_mac() {
 
     verify_entitlements "$app"
     verify_entitlements "$contents/MacOS/lnx-server"
-    echo "    ✓ [macOS MAS] 検証 OK（Sparkle 除外・App Sandbox・ROTO serial/USB・App Group ${APP_GROUP} 確認済み）: $archive"
+    "$REPO_ROOT/scripts/verify-macos-rpaths.sh" "$app"
+    echo "    ✓ [macOS MAS] 検証 OK（Sparkle 除外・App Sandbox・ROTO serial/USB・App Group ${APP_GROUP}・LC_RPATH 確認済み）: $archive"
 
     if [ "$MODE" != "archive" ]; then
         local export_plist="$OUT_DIR/ExportOptions-macOS.plist"

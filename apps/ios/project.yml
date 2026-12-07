@@ -5,6 +5,11 @@ name: LnxCreare
 
 options:
   bundleIdPrefix: tech.anycreative
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - ja
+    - de
   deploymentTarget:
     iOS: "27.0"
     macOS: "27.0"
@@ -27,7 +32,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: 3EQKG4B352  # ANYCREATIVE, K.K.
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.4.0"
+    MARKETING_VERSION: "0.4.1"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -58,11 +63,17 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info.plist
         PRODUCT_NAME: LnxCreare
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: 周囲の音をビジュアルに変えるために、マイクを使います。
-        INFOPLIST_KEY_NSCameraUsageDescription: lnx の画面に出ているペアリングの QR を読むために、カメラを使います。
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used to transform ambient sound and instruments into real-time visuals.
+        INFOPLIST_KEY_NSCameraUsageDescription: Used to scan the pairing QR code displayed by lnx on your Mac.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent
@@ -96,6 +107,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx
         INFOPLIST_FILE: LnxCreare/Info-AppStore.plist
         PRODUCT_NAME: LnxCreate
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=iphone*]:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
         LNX_APP_STORE: "1"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LNX_APP_STORE"
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Entitlements/LnxCreare-AppStore-macOS.entitlements
@@ -103,8 +120,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: 周囲の音をビジュアルに変えるために、マイクを使います。
-        INFOPLIST_KEY_NSCameraUsageDescription: lnx の画面に出ているペアリングの QR を読むために、カメラを使います。
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used to transform ambient sound and instruments into real-time visuals.
+        INFOPLIST_KEY_NSCameraUsageDescription: Used to scan the pairing QR code displayed by lnx on your Mac.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleLightContent

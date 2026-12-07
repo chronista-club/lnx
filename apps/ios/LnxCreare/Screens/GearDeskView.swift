@@ -3,8 +3,11 @@ import SwiftUI
 /// Mac / iPad 共通の Gear カタログ & 机配置（desk.kdl）ビュー
 struct GearDeskView: View {
     var onClose: (() -> Void)?
+    private var langSettings: LanguageSettings { .shared }
     @State private var selectedDeskName = "home"
     @State private var selectedGearID: String?
+
+    private var lang: AppLanguage { langSettings.language }
 
     private var currentDesk: DeskLayout {
         DeskPresets.all.first { $0.name == selectedDeskName } ?? DeskPresets.home
@@ -16,19 +19,19 @@ struct GearDeskView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Gear & Desk")
                         .font(.title2.weight(.semibold))
-                    Text("机配置（desk.kdl）と Gear の実寸（mm）")
+                    Text(L10n.gearDeskSubtitle(lang))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Picker("Desk", selection: $selectedDeskName) {
-                    Text("home（家・\(DeskPresets.home.gears.count) Gear）").tag("home")
-                    Text("studio（スタジオ・\(DeskPresets.studio.gears.count) Gear）").tag("studio")
+                    Text(L10n.gearDeskPresetLabel(name: "home", count: DeskPresets.home.gears.count, in: lang)).tag("home")
+                    Text(L10n.gearDeskPresetLabel(name: "studio", count: DeskPresets.studio.gears.count, in: lang)).tag("studio")
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 320)
                 if let onClose {
-                    Button("閉じる") { onClose() }
+                    Button(L10n.closeButton(lang)) { onClose() }
                         .accessibilityIdentifier("gearDesk.close")
                 }
             }
@@ -37,7 +40,7 @@ struct GearDeskView: View {
                 .frame(minHeight: 280, maxHeight: 380)
                 .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 16))
 
-            Text("この机の Gear（\(currentDesk.gears.count) 台）")
+            Text(L10n.gearOnDeskCount(currentDesk.gears.count, in: lang))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
 
@@ -69,7 +72,7 @@ struct GearDeskView: View {
                                 )
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
-                                Text(entry.hasModel3D ? "3D あり" : "箱表示")
+                                Text(L10n.model3DBadge(has3D: entry.hasModel3D, in: lang))
                                     .font(.caption2)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
@@ -93,7 +96,9 @@ struct GearDeskView: View {
             }
         }
         .padding(20)
+        #if os(macOS)
         .frame(minWidth: 680, minHeight: 540)
+        #endif
     }
 }
 

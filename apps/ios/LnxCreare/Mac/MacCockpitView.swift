@@ -13,9 +13,29 @@ struct MacCockpitView: View {
     @Bindable var logs: GearLogViewModel
     let updater: AppUpdater
 
+    private var langSettings: LanguageSettings { .shared }
     @State private var selectedDeskName = "home"
     @State private var selectedGearID: String?
     @State private var offeringPairing = false
+    @State private var showingDemoGear = false
+
+    private var lang: AppLanguage { langSettings.language }
+
+    private var isUsingDemoGear: Bool {
+        server.gearRows.isEmpty && showingDemoGear
+    }
+
+    private var effectiveGearRows: [GearRow] {
+        isUsingDemoGear ? DemoGearPreview.rows : server.gearRows
+    }
+
+    private var effectiveSummary: GearSummary {
+        if isUsingDemoGear {
+            let presentCount = DemoGearPreview.rows.filter { $0.presence == "挿さっている" }.count
+            return GearSummary(present: presentCount, releasingStuck: 0, errors: 0)
+        }
+        return server.gearSummary
+    }
 
     private var header: CockpitHeaderSnapshot {
         CockpitHeaderSnapshot.make(
@@ -23,8 +43,9 @@ struct MacCockpitView: View {
             linkState: supervisor.state,
             heartbeat: supervisor.heartbeat,
             serviceVersion: server.gearServiceVersion,
-            gearRows: server.gearRows,
-            summary: server.gearSummary
+            gearRows: effectiveGearRows,
+            summary: effectiveSummary,
+            in: lang
         )
     }
 
@@ -33,7 +54,7 @@ struct MacCockpitView: View {
     }
 
     private var deskTiles: [DeskGearTile] {
-        deskGearTiles(desk: currentDesk, rows: server.gearRows)
+        deskGearTiles(desk: currentDesk, rows: effectiveGearRows)
     }
 
     var body: some View {
@@ -118,7 +139,7 @@ struct MacCockpitView: View {
             Circle()
                 .fill(color)
                 .frame(width: 8, height: 8)
-            Text(snap.badgeLabel)
+            Text(L10n.phaseBadge(server.phase, in: lang))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white)
         }
@@ -130,9 +151,13 @@ struct MacCockpitView: View {
 
     private func kpiStrip(_ snap: CockpitHeaderSnapshot) -> some View {
         HStack(spacing: 8) {
-            kpiPill(title: "接続", value: "\(snap.presentCount) 台", tint: .white.opacity(0.85))
+            kpiPill(
+                title: L10n.tr(lang, en: "Connected", ja: "接続", de: "Verbunden"),
+                value: L10n.tr(lang, en: "\(snap.presentCount)", ja: "\(snap.presentCount) 台", de: "\(snap.presentCount)"),
+                tint: .white.opacity(0.85)
+            )
             HStack(spacing: 5) {
-                Text("使用中")
+                Text(L10n.tr(lang, en: "Active", ja: "使用中", de: "Aktiv"))
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                 Text("\(snap.activeCount)")
@@ -156,7 +181,11 @@ struct MacCockpitView: View {
             .background(.white.opacity(0.06), in: Capsule())
 
             if snap.attentionCount > 0 {
-                kpiPill(title: "要確認", value: "\(snap.attentionCount) 件", tint: .orange)
+                kpiPill(
+                    title: L10n.tr(lang, en: "Attention", ja: "要確認", de: "Prüfen"),
+                    value: L10n.tr(lang, en: "\(snap.attentionCount)", ja: "\(snap.attentionCount) 件", de: "\(snap.attentionCount)"),
+                    tint: .orange
+                )
             }
         }
     }
@@ -183,13 +212,12 @@ struct MacCockpitView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Icon.view(.arrowClockwise, size: 13)
-                        Text("更新あり v\(available)")
+                        Text(L10n.updateAvailablePill(available, in: lang))
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
                 .controlSize(.small)
-                .help("新しいバージョンが公開されています。クリックして確認・適用します")
             }
 
             ForEach(server.phase.actions, id: \.self) { action in
@@ -200,7 +228,7 @@ struct MacCockpitView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Icon.view(.play, size: 13)
-                            Text("開始")
+                            Text(L10n.startButton(lang))
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -212,7 +240,7 @@ struct MacCockpitView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Icon.view(.arrowClockwise, size: 13)
-                            Text("再起動")
+                            Text(L10n.restartButton(lang))
                         }
                     }
                     .buttonStyle(.bordered)
@@ -224,14 +252,14 @@ struct MacCockpitView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Icon.view(.stop, size: 13)
-                            Text(server.phase == .requiresApproval ? "登録解除" : "停止")
+                            Text(L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang))
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(server.busy)
                 case .openLoginItems:
-                    Button("ログイン項目…") {
+                    Button(L10n.loginItemsButton(lang)) {
                         BundledServer.openLoginItems()
                     }
                     .buttonStyle(.borderedProminent)
@@ -256,20 +284,21 @@ struct MacCockpitView: View {
             .buttonStyle(.bordered)
             .tint(server.tracing ? .green : nil)
             .controlSize(.small)
-            .help("MIDI トレースの記録をオン／オフします")
 
             Button {
                 offeringPairing = true
             } label: {
                 HStack(spacing: 5) {
                     Icon.view(.qrCode, size: 13)
-                    Text("iPad ペアリング")
+                    Text(L10n.pairIPadButton(lang))
                 }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(!server.phase.isRunning)
             .accessibilityIdentifier("home.pairIPad")
+
+            LanguageMenuButton()
         }
     }
 
@@ -303,23 +332,39 @@ struct MacCockpitView: View {
     private var bannerMessages: [(text: String, isWarning: Bool)] {
         var out: [(String, Bool)] = []
         if let error = server.lastError {
-            out.append(("操作エラー: \(error)", true))
+            out.append((L10n.tr(lang, en: "Operation error: \(error)", ja: "操作エラー: \(error)", de: "Fehler: \(error)"), true))
         }
-        if let detail = server.phase.detail {
+        if let detail = L10n.phaseDetail(server.phase, in: lang) {
             let warn: Bool = switch server.phase {
             case .off: false
             default: true
             }
             out.append((detail, warn))
         }
+        if isUsingDemoGear {
+            out.append((L10n.demoModeBanner(lang), false))
+        }
         if !server.pendingServiceUpdateHolders.isEmpty, let bundled = server.bundledVersion {
             out.append((
-                "同梱 lnx-server v\(bundled) への更新待機中（\(server.pendingServiceUpdateHolders.joined(separator: "、")) が使用中 — 解放後に自動で入れ替えます）",
+                L10n.tr(
+                    lang,
+                    en: "Bundled lnx-server v\(bundled) update pending (\(server.pendingServiceUpdateHolders.joined(separator: ", ")) active — will restart automatically once idle)",
+                    ja: "同梱 lnx-server v\(bundled) への更新待機中（\(server.pendingServiceUpdateHolders.joined(separator: "、")) が使用中 — 解放後に自動で入れ替えます）",
+                    de: "Update für integrierten lnx-Server v\(bundled) ausstehend (\(server.pendingServiceUpdateHolders.joined(separator: ", ")) aktiv — automatischer Neustart im Leerlauf)"
+                ),
                 false
             ))
         }
         if !BundledServer.isInstalled(Bundle.main.bundleURL) {
-            out.append(("開発用のビルドです。SMAppService 常駐の登録は ~/Applications の Lnx Create から行います", false))
+            out.append((
+                L10n.tr(
+                    lang,
+                    en: "Development build. Register background service from Lnx Create in Applications.",
+                    ja: "開発用のビルドです。SMAppService 常駐の登録は ~/Applications の Lnx Create から行います",
+                    de: "Entwicklungs-Build. Hintergrunddienst über Lnx Create in Programme registrieren."
+                ),
+                false
+            ))
         }
         return out
     }
@@ -327,22 +372,42 @@ struct MacCockpitView: View {
     // MARK: - Left Pane: Gear Status
 
     private var gearStatusCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let rows = effectiveGearRows
+        let summary = effectiveSummary
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Icon.view(.waveform, size: 15)
                     .foregroundStyle(Color.accentColor)
-                Text("Gear ステータス")
+                Text(L10n.tr(lang, en: "Gear Status", ja: "Gear ステータス", de: "Gerätestatus"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("\(server.gearSummary.present) / \(server.gearRows.count) 接続")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.white.opacity(0.5))
+                Text(
+                    L10n.tr(
+                        lang,
+                        en: "\(summary.present) / \(rows.count) connected",
+                        ja: "\(summary.present) / \(rows.count) 接続",
+                        de: "\(summary.present) / \(rows.count) verbunden"
+                    )
+                )
+                .font(.caption.monospaced())
+                .foregroundStyle(.white.opacity(0.5))
                 Spacer()
+                if server.gearRows.isEmpty {
+                    Button {
+                        showingDemoGear.toggle()
+                    } label: {
+                        Text(L10n.demoPreviewToggle(isOn: showingDemoGear, in: lang))
+                            .font(.caption2.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .accessibilityIdentifier("cockpit.demoToggle")
+                }
                 if let selectedGearID {
                     Button {
                         self.selectedGearID = nil
                     } label: {
-                        Text("選択中: \(selectedGearID) ×")
+                        Text(L10n.tr(lang, en: "Selected: \(selectedGearID) ×", ja: "選択中: \(selectedGearID) ×", de: "Auswahl: \(selectedGearID) ×"))
                             .font(.caption2.monospaced())
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -356,25 +421,46 @@ struct MacCockpitView: View {
 
             Divider().overlay(Color.white.opacity(0.08))
 
-            if server.gearRows.isEmpty {
-                VStack(spacing: 8) {
+            if rows.isEmpty {
+                VStack(spacing: 12) {
                     Spacer()
                     Text(
                         server.phase.isRunning
-                            ? "Gear の情報を待っています…"
-                            : "lnx サーバが停止しているため、Gear の状態は未取得です"
+                            ? L10n.tr(
+                                lang,
+                                en: "Waiting for MIDI / USB-Serial gear snapshot…",
+                                ja: "Gear の情報を待っています…",
+                                de: "Warte auf MIDI- / USB-Seriell-Gerätedaten…"
+                            )
+                            : L10n.tr(
+                                lang,
+                                en: "Start the bundled lnx server above to detect MIDI & USB-Serial gear, or preview a sample studio setup.",
+                                ja: "上の「開始」で lnx サーバを起動すると機材を自動検出します（実機なしでも下のボタンでデモ表示できます）",
+                                de: "Starten Sie oben den lnx-Server zur Geräteerkennung oder öffnen Sie die Demo-Vorschau."
+                            )
                     )
                     .font(.callout)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.white.opacity(0.60))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+
+                    Button {
+                        showingDemoGear = true
+                    } label: {
+                        Text(L10n.demoPreviewToggle(isOn: false, in: lang))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     Spacer()
                 }
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 gearTableHeader
                 Divider().overlay(Color.white.opacity(0.08))
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(server.gearRows) { row in
+                        ForEach(rows) { row in
                             gearRowView(row)
                         }
                     }
@@ -389,13 +475,13 @@ struct MacCockpitView: View {
         HStack(spacing: 8) {
             Text("Gear")
                 .frame(minWidth: 116, maxWidth: .infinity, alignment: .leading)
-            Text("担当")
+            Text(L10n.tr(lang, en: "Assigned", ja: "担当", de: "Zugewiesen"))
                 .frame(width: 72, alignment: .leading)
-            Text("使用権")
+            Text(L10n.tr(lang, en: "Lease", ja: "使用権", de: "Lease"))
                 .frame(width: 72, alignment: .leading)
             Text("phase")
                 .frame(width: 82, alignment: .leading)
-            Text("状態 / SETUP")
+            Text(L10n.tr(lang, en: "Status / Setup", ja: "状態 / SETUP", de: "Status / Setup"))
                 .frame(width: 124, alignment: .leading)
         }
         .font(.caption2.weight(.medium))
@@ -425,7 +511,7 @@ struct MacCockpitView: View {
                             .lineLimit(1)
                     }
                     if !isPresent {
-                        Text("見当たらない")
+                        Text(L10n.tr(lang, en: "Offline", ja: "見当たらない", de: "Offline"))
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.32))
                     }
@@ -433,12 +519,12 @@ struct MacCockpitView: View {
             }
             .frame(minWidth: 116, maxWidth: .infinity, alignment: .leading)
 
-            GearAppLabel(name: row.assignment)
+            GearAppLabel(name: row.displayAssignment(in: lang))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(row.assignment == "なし" ? 0.35 : 0.85))
                 .frame(width: 72, alignment: .leading)
 
-            GearAppLabel(name: row.holder)
+            GearAppLabel(name: row.displayHolder(in: lang))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(row.holder == "—" ? 0.35 : 0.92))
                 .frame(width: 72, alignment: .leading)
@@ -458,27 +544,32 @@ struct MacCockpitView: View {
             }
             .frame(width: 82, alignment: .leading)
 
+            let shownNote = row.displayNote(in: lang)
             HStack(spacing: 6) {
-                Text(row.note ?? "—")
+                Text(shownNote ?? "—")
                     .font(.caption)
                     .foregroundStyle(
                         row.tone == .attention
                             ? Color.orange
-                            : Color.white.opacity(row.note == nil ? 0.25 : 0.65)
+                            : Color.white.opacity(shownNote == nil ? 0.25 : 0.65)
                     )
                     .lineLimit(1)
-                    .help(row.note ?? "")
+                    .help(shownNote ?? "")
                 Spacer(minLength: 0)
                 if isSelected {
                     Button {
                         logs.query = cockpitNextLogQuery(current: logs.query, gearID: row.id)
                         logs.dockExpanded = true
                     } label: {
-                        Text(logs.query.lowercased() == row.id.lowercased() ? "絞込解除" : "ログ")
-                            .font(.caption2)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                        Text(
+                            logs.query.lowercased() == row.id.lowercased()
+                                ? L10n.tr(lang, en: "Clear", ja: "絞込解除", de: "Alle")
+                                : L10n.tr(lang, en: "Logs", ja: "ログ", de: "Logs")
+                        )
+                        .font(.caption2)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                     }
                     .buttonStyle(.plain)
                 }
@@ -511,13 +602,13 @@ struct MacCockpitView: View {
         let tiles = deskTiles
         let selectedTile = tiles.first { $0.id == selectedGearID }
         let selectedCatalog = selectedGearID.flatMap(GearCatalog.entry(for:))
-        let selectedRow = server.gearRows.first { $0.id == selectedGearID }
+        let selectedRow = effectiveGearRows.first { $0.id == selectedGearID }
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Icon.view(.appWindow, size: 15)
                     .foregroundStyle(Color.accentColor)
-                Text("Desk 配置")
+                Text(L10n.tr(lang, en: "Desk Layout", ja: "Desk 配置", de: "Tisch-Layout"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -538,6 +629,7 @@ struct MacCockpitView: View {
             CockpitDeskCanvas(
                 desk: currentDesk,
                 tiles: tiles,
+                lang: lang,
                 selectedGearID: $selectedGearID
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -563,9 +655,16 @@ struct MacCockpitView: View {
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.white.opacity(0.5))
                         } else {
-                            Text("現在の机プリセット（\(selectedDeskName)）には未配置の Gear です")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.45))
+                            Text(
+                                L10n.tr(
+                                    lang,
+                                    en: "Not placed on the current desk preset (\(selectedDeskName))",
+                                    ja: "現在の机プリセット（\(selectedDeskName)）には未配置の Gear です",
+                                    de: "Im aktuellen Tisch-Preset (\(selectedDeskName)) nicht platziert"
+                                )
+                            )
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.45))
                         }
                     }
                     Spacer()
@@ -573,8 +672,12 @@ struct MacCockpitView: View {
                         logs.query = cockpitNextLogQuery(current: logs.query, gearID: gid)
                         logs.dockExpanded = true
                     } label: {
-                        Text(logs.query.lowercased() == gid.lowercased() ? "ログ絞込を解除" : "この Gear でログを絞る")
-                            .font(.caption2)
+                        Text(
+                            logs.query.lowercased() == gid.lowercased()
+                                ? L10n.tr(lang, en: "Clear Log Filter", ja: "ログ絞込を解除", de: "Log-Filter aufheben")
+                                : L10n.tr(lang, en: "Filter Logs by Gear", ja: "この Gear でログを絞る", de: "Logs nach Gerät filtern")
+                        )
+                        .font(.caption2)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
@@ -583,12 +686,12 @@ struct MacCockpitView: View {
                 .padding(.vertical, 8)
             } else {
                 HStack(spacing: 12) {
-                    legendDot(color: .green, label: "使用中")
-                    legendDot(color: .yellow, label: "待機")
-                    legendDot(color: .cyan, label: "接続・未割当")
-                    legendDot(color: .white.opacity(0.25), label: "未接続")
+                    legendDot(color: .green, label: L10n.tr(lang, en: "Active", ja: "使用中", de: "Aktiv"))
+                    legendDot(color: .yellow, label: L10n.tr(lang, en: "Waiting", ja: "待機", de: "Wartend"))
+                    legendDot(color: .cyan, label: L10n.tr(lang, en: "Idle", ja: "接続・未割当", de: "Bereit"))
+                    legendDot(color: .white.opacity(0.25), label: L10n.tr(lang, en: "Offline", ja: "未接続", de: "Offline"))
                     Spacer()
-                    Text("クリックで Gear 選択")
+                    Text(L10n.tr(lang, en: "Click to inspect", ja: "クリックで Gear 選択", de: "Klicken zur Auswahl"))
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.4))
                 }
@@ -618,7 +721,7 @@ struct MacCockpitView: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("場のサーバ（Registry）")
+                Text(L10n.tr(lang, en: "Stage Registry", ja: "場のサーバ（Registry）", de: "Stage-Registry"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -626,8 +729,8 @@ struct MacCockpitView: View {
                     {
                         switch regState {
                         case .disconnected: "—"
-                        case .empty: "0 件"
-                        case .listed(let list): "\(list.count) 件"
+                        case .empty: "0"
+                        case .listed(let list): "\(list.count)"
                         }
                     }()
                 )
@@ -642,7 +745,7 @@ struct MacCockpitView: View {
             switch regState {
             case .disconnected:
                 HStack {
-                    Text("lnx サーバ未接続のため未取得です")
+                    Text(L10n.tr(lang, en: "Start lnx server to inspect stage peers", ja: "lnx サーバ未接続のため未取得です", de: "lnx-Server starten, um Peers zu sehen"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.42))
                     Spacer()
@@ -651,7 +754,7 @@ struct MacCockpitView: View {
                 .padding(.vertical, 12)
             case .empty:
                 HStack {
-                    Text("登録された外部サーバはありません（lnx-server.toml）")
+                    Text(L10n.tr(lang, en: "No external servers configured (lnx-server.toml)", ja: "登録された外部サーバはありません（lnx-server.toml）", de: "Keine externen Server konfiguriert (lnx-server.toml)"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.42))
                     Spacer()
@@ -719,7 +822,7 @@ struct MacCockpitView: View {
 
                 Picker("", selection: $logs.tab) {
                     ForEach(GearLogTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(tab.title(in: lang)).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -731,7 +834,7 @@ struct MacCockpitView: View {
                 }
 
                 HStack(spacing: 4) {
-                    TextField("絞り込み（Gear・app・文字）", text: $logs.query)
+                    TextField(L10n.tr(lang, en: "Filter (gear, app, text)", ja: "絞り込み（Gear・app・文字）", de: "Filter (Gerät, App, Text)"), text: $logs.query)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .frame(width: 210)
@@ -745,12 +848,12 @@ struct MacCockpitView: View {
 
                 if logs.dockExpanded {
                     if logs.tab == .flow {
-                        Toggle("通信ライブラリを隠す", isOn: $logs.hideLibrary)
+                        Toggle(L10n.tr(lang, en: "Hide transport noise", ja: "通信ライブラリを隠す", de: "Bibliotheks-Logs ausblenden"), isOn: $logs.hideLibrary)
                             .toggleStyle(.checkbox)
                             .controlSize(.small)
                             .font(.caption)
                     } else {
-                        Toggle("クロックを隠す", isOn: $logs.hideClock)
+                        Toggle(L10n.tr(lang, en: "Hide clock", ja: "クロックを隠す", de: "Clock ausblenden"), isOn: $logs.hideClock)
                             .toggleStyle(.checkbox)
                             .controlSize(.small)
                             .font(.caption)
@@ -761,7 +864,7 @@ struct MacCockpitView: View {
 
                 if logs.dockExpanded {
                     Toggle(
-                        "追従",
+                        L10n.tr(lang, en: "Follow", ja: "追従", de: "Folgen"),
                         isOn: Binding(
                             get: { logs.tail.following },
                             set: { logs.tail.following = $0 }
@@ -771,15 +874,15 @@ struct MacCockpitView: View {
                     .controlSize(.small)
                     .font(.caption)
 
-                    Button("消去") { logs.tail.clear() }
+                    Button(L10n.tr(lang, en: "Clear", ja: "消去", de: "Leeren")) { logs.tail.clear() }
                         .controlSize(.small)
 
                     if logs.tab == .trace {
                         if server.tracing {
-                            Button("トレースを止める") { server.stopTrace() }
+                            Button(L10n.tr(lang, en: "Stop Trace", ja: "トレースを止める", de: "Trace stoppen")) { server.stopTrace() }
                                 .controlSize(.small)
                         } else {
-                            Button("トレースを開始") { server.startTrace() }
+                            Button(L10n.tr(lang, en: "Start Trace", ja: "トレースを開始", de: "Trace starten")) { server.startTrace() }
                                 .controlSize(.small)
                         }
                     }
@@ -790,7 +893,7 @@ struct MacCockpitView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Icon.view(.fileText, size: 12)
-                        Text("ログファイル")
+                        Text(L10n.tr(lang, en: "Log File", ja: "ログファイル", de: "Logdatei"))
                     }
                 }
                 .buttonStyle(.bordered)
@@ -846,6 +949,7 @@ struct MacCockpitView: View {
 private struct CockpitDeskCanvas: View {
     let desk: DeskLayout
     let tiles: [DeskGearTile]
+    let lang: AppLanguage
     @Binding var selectedGearID: String?
 
     var body: some View {
@@ -892,7 +996,7 @@ private struct CockpitDeskCanvas: View {
                                 .font(.system(size: max(8, min(11, w * 0.16)), weight: .semibold, design: .monospaced))
                                 .foregroundStyle(style.text)
                                 .lineLimit(1)
-                            if let badge = tile.liveState.badgeText, d >= 24 {
+                            if let badge = tile.liveState.badgeText(in: lang), d >= 24 {
                                 Text(badge)
                                     .font(.system(size: 8, weight: .medium, design: .monospaced))
                                     .foregroundStyle(style.text.opacity(0.9))

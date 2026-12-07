@@ -8,15 +8,18 @@ struct PairingView: View {
     /// ペアリングをやめて戻る（前の pin が残っているときだけ渡す）
     var onCancel: (() -> Void)?
 
+    private var langSettings: LanguageSettings { .shared }
     @State private var text = ""
     @State private var problem: String?
 
+    private var lang: AppLanguage { langSettings.language }
+
     var body: some View {
         VStack(spacing: 20) {
-            Text("lnx とペアリング")
+            Text(L10n.pairingTitle(lang))
                 .font(.system(size: 34, weight: .light, design: .rounded))
                 .foregroundStyle(.white)
-            Text(guide)
+            Text(L10n.pairingGuide(serverName: serverName, in: lang))
                 .font(.callout)
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
@@ -28,13 +31,13 @@ struct PairingView: View {
             }
             #endif
             HStack {
-                TextField("lnx://pair?… を貼り付け", text: $text)
+                TextField(L10n.pairingPlaceholder(lang), text: $text)
                     .textFieldStyle(.roundedBorder)
                     .font(.footnote.monospaced())
                     .autocorrectionDisabled()
                     .onSubmit { accept(text) }
                     .accessibilityIdentifier("pairing.code")
-                Button("ペアリング") { accept(text) }
+                Button(L10n.pairingSubmit(lang)) { accept(text) }
                     .disabled(text.isEmpty)
                     .accessibilityIdentifier("pairing.submit")
             }
@@ -45,7 +48,7 @@ struct PairingView: View {
                     .foregroundStyle(.orange)
             }
             if let onCancel {
-                Button("戻る", action: onCancel)
+                Button(L10n.backButton(lang), action: onCancel)
                     .font(.footnote)
                     .tint(.white.opacity(0.7))
                     .accessibilityIdentifier("pairing.cancel")
@@ -54,24 +57,16 @@ struct PairingView: View {
         .padding()
     }
 
-    private var guide: String {
-        if let serverName {
-            "「\(serverName)」が起動時に出す QR を読んでください。\nはじめてつなぐ lnx は、本物かどうかをこれで確かめます"
-        } else {
-            "lnx が起動時に出す QR を読んでください"
-        }
-    }
-
     private func accept(_ scanned: String) {
         LinkLog.note("pairing: 受け取った（\(scanned.utf8.count) バイト、待っているのは \(serverName ?? "誰でも")）")
         do {
             onPaired(try PairingCode.accept(scanned, for: serverName))
         } catch .otherServer(let other) {
             LinkLog.note("pairing: 別のサーバの QR（\(other)）")
-            problem = "別のサーバ（\(other)）の QR です"
+            problem = L10n.pairingOtherServerError(other, in: lang)
         } catch {
             LinkLog.note("pairing: 読めない（\(error)）")
-            problem = "ペアリングの QR ではありません"
+            problem = L10n.pairingInvalidQRError(lang)
         }
     }
 }
