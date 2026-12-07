@@ -132,6 +132,7 @@ else
 fi
 
 touch "$APP"
+"$REPO_ROOT/scripts/verify-macos-rpaths.sh" "$APP"
 echo "==> 完成: $APP (${SHORT_VERSION} / ${BUILD_VERSION}.${BUILD_COMMIT})"
 
 if [ "$MAKE_DIST" = "1" ]; then
