@@ -20,12 +20,41 @@ SPARKLE_ACCOUNT="lnx"
 SPARKLE_PUBLIC_KEY="RmOl+k75Bkz+l7i2zaQxs7HLhhwYo7UBp7i7UpqV2z8="
 FEED_URL="https://github.com/chronista-club/lnx/releases/latest/download/appcast.xml"
 
-notary_profile() {
-    if [ -n "${LNX_NOTARY_PROFILE:-}" ]; then echo "$LNX_NOTARY_PROFILE"; return; fi
+NOTARY_ARGS=()
+resolve_notary_auth() {
+    if [ -n "${LNX_NOTARY_PROFILE:-}" ]; then
+        if xcrun notarytool history --keychain-profile "$LNX_NOTARY_PROFILE" >/dev/null 2>&1; then
+            NOTARY_ARGS=(--keychain-profile "$LNX_NOTARY_PROFILE")
+            echo "==> 公証プロファイル: $LNX_NOTARY_PROFILE"
+            return 0
+        fi
+    fi
     for p in lnx midistage ladyland; do
-        if xcrun notarytool history --keychain-profile "$p" >/dev/null 2>&1; then echo "$p"; return; fi
+        if xcrun notarytool history --keychain-profile "$p" >/dev/null 2>&1; then
+            NOTARY_ARGS=(--keychain-profile "$p")
+            echo "==> 公証プロファイル: $p"
+            return 0
+        fi
     done
-    echo "lnx"
+    # 画面ロック等で Data Protection Keychain が閉じている場合の App Store Connect API Key / asc CLI フォールバック
+    local key_path="${ASC_KEY_PATH:-}"
+    local key_id="${ASC_KEY_ID:-}"
+    local issuer_id="${ASC_ISSUER_ID:-}"
+    if [ -z "$key_id" ] && command -v asc >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        key_id="$(asc auth status --output json 2>/dev/null | jq -r '.credentials[]? | select(.isDefault == true) | .keyId // empty' | head -1)"
+        issuer_id="${issuer_id:-$(asc auth issuer-id 2>/dev/null || true)}"
+    fi
+    if [ -z "$key_path" ] && [ -n "$key_id" ] && [ -f "$HOME/.appstoreconnect/private_keys/AuthKey_${key_id}.p8" ]; then
+        key_path="$HOME/.appstoreconnect/private_keys/AuthKey_${key_id}.p8"
+    fi
+    if [ -n "$key_path" ] && [ -n "$key_id" ] && [ -n "$issuer_id" ]; then
+        if xcrun notarytool history -k "$key_path" -d "$key_id" -i "$issuer_id" >/dev/null 2>&1; then
+            NOTARY_ARGS=(-k "$key_path" -d "$key_id" -i "$issuer_id")
+            echo "==> 公証認証: App Store Connect API Key ($key_id)"
+            return 0
+        fi
+    fi
+    return 1
 }
 
 MAKE_DIST=0
@@ -140,18 +169,16 @@ if [ "$MAKE_DIST" = "1" ]; then
         echo "配布（--dist / --publish）には Developer ID Application 証明書が必要です" >&2
         exit 1
     fi
-    NOTARY_PROFILE="$(notary_profile)"
-    echo "==> 公証プロファイル: $NOTARY_PROFILE"
-    if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
-        echo "公証の資格情報 \"$NOTARY_PROFILE\" が未登録です。一度だけ以下を実行してください:" >&2
-        echo "  xcrun notarytool store-credentials \"$NOTARY_PROFILE\" --apple-id <Apple ID> --team-id 3EQKG4B352 --password <アプリ用パスワード>" >&2
+    if ! resolve_notary_auth; then
+        echo "公証の資格情報が見つかりません（keychain profile または ASC_KEY_PATH/ASC_KEY_ID/ASC_ISSUER_ID）。一度だけ以下を実行してください:" >&2
+        echo "  xcrun notarytool store-credentials \"lnx\" --apple-id <Apple ID> --team-id 3EQKG4B352 --password <アプリ用パスワード>" >&2
         exit 1
     fi
 
     ZIP="$DIST/LnxCreare-${SHORT_VERSION}.zip"
     echo "==> .app を公証へ提出"
     ditto -c -k --keepParent "$APP" "$ZIP"
-    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 | sed 's/^/    /'
+    xcrun notarytool submit "$ZIP" "${NOTARY_ARGS[@]}" --wait 2>&1 | sed 's/^/    /'
     xcrun stapler staple "$APP" 2>&1 | sed 's/^/    /'
     rm -f "$ZIP"
 
@@ -166,9 +193,15 @@ if [ "$MAKE_DIST" = "1" ]; then
     rm -rf "$(dirname "$STAGE")"
 
     codesign --sign "$IDENTITY" --timestamp "$DMG" 2>&1 | sed 's/^/    /'
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 | sed 's/^/    /'
+    xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait 2>&1 | sed 's/^/    /'
     xcrun stapler staple "$DMG" 2>&1 | sed 's/^/    /'
     spctl -a -t install "$DMG" 2>&1 | sed 's/^/    /' || { echo "DMG の Gatekeeper 検証に失敗" >&2; exit 1; }
+
+    MNT_CHECK="$(mktemp -d)"
+    hdiutil attach -nobrowse -readonly -mountpoint "$MNT_CHECK" "$DMG" >/dev/null
+    "$REPO_ROOT/scripts/verify-macos-rpaths.sh" "$MNT_CHECK/LnxCreare.app"
+    hdiutil detach "$MNT_CHECK" >/dev/null
+    rmdir "$MNT_CHECK"
 
     if [ "$PUBLISH" = "1" ]; then
         echo "==> appcast.xml を生成（EdDSA 署名）"
