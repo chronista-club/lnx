@@ -49,7 +49,7 @@ if [ -n "$PROJECT_VERSION" ] && [ "$PROJECT_VERSION" != "$CARGO_VERSION" ]; then
     exit 1
 fi
 
-BUILD_VERSION="$(git -C "$REPO_ROOT" rev-list --count HEAD)"
+BUILD_VERSION="$(git -C "$REPO_ROOT" rev-list --count HEAD origin/master 2>/dev/null || git -C "$REPO_ROOT" rev-list --count HEAD)"
 BUILD_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 
 AUTH_ARGS=()
