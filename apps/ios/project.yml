@@ -72,7 +72,9 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used to transform ambient sound and instruments into real-time visuals.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used for voice mixer control and real-time audio visuals in lnx.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Used on-device to turn spoken mixer requests into lnx gear controls.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Used to connect your iPhone and Mac directly over Bluetooth when Wi-Fi is unavailable.
         INFOPLIST_KEY_NSCameraUsageDescription: Used to scan the pairing QR code displayed by lnx on your Mac.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -120,7 +122,9 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used to transform ambient sound and instruments into real-time visuals.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Used for voice mixer control and real-time audio visuals in lnx.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Used on-device to turn spoken mixer requests into lnx gear controls.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Used to connect your iPhone and Mac directly over Bluetooth when Wi-Fi is unavailable.
         INFOPLIST_KEY_NSCameraUsageDescription: Used to scan the pairing QR code displayed by lnx on your Mac.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

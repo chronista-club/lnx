@@ -5,6 +5,7 @@ struct LnxHomeView: View {
     let supervisor: LinkSupervisor
     private var langSettings: LanguageSettings { .shared }
     @State private var showingGearDesk = false
+    @State private var showingSurfaceConsole = false
     #if os(macOS)
     @State private var offeringPairing = false
     #else
@@ -21,6 +22,10 @@ struct LnxHomeView: View {
                 Button(L10n.pairIPadButton(lang)) { offeringPairing = true }
                     .accessibilityIdentifier("home.pairIPad")
                 #endif
+                Button(L10n.surfaceConsoleButton(lang)) { showingSurfaceConsole = true }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .accessibilityIdentifier("home.surfaceConsole")
                 Button("Gear & Desk") { showingGearDesk = true }
                     .accessibilityIdentifier("home.gearDesk")
             }
@@ -54,6 +59,10 @@ struct LnxHomeView: View {
         }
         .sheet(isPresented: $showingGearDesk) {
             GearDeskView { showingGearDesk = false }
+                .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingSurfaceConsole) {
+            GearSurfaceConsoleView(target: supervisor.target) { showingSurfaceConsole = false }
                 .preferredColorScheme(.dark)
         }
         #if os(macOS)

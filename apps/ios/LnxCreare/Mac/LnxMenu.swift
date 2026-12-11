@@ -6,6 +6,7 @@ import SwiftUI
 enum LnxWindow {
     static let main = "main"
     static let pairing = "pairing"
+    static let console = "console"
 }
 
 /// メニューバーの lnx。
@@ -61,6 +62,15 @@ struct LnxMenu: View {
                 Text(L10n.tr(lang, en: "Open Dashboard", ja: "ダッシュボードを開く", de: "Dashboard öffnen"))
             } icon: {
                 Icon.menuImage(.appWindow)
+            }
+        }
+        Button {
+            show(LnxWindow.console)
+        } label: {
+            Label {
+                Text(L10n.surfaceConsoleButton(lang))
+            } icon: {
+                Icon.menuImage(.waveform)
             }
         }
         if model.tracing {
@@ -206,6 +216,18 @@ struct PairingWindow: View {
     var body: some View {
         PairingOfferView { dismissWindow(id: LnxWindow.pairing) }
             .preferredColorScheme(.dark)
+    }
+}
+
+/// メニューバーから開く L6max ミキサー & @Generable 音声コンソール窓
+struct SurfaceConsoleWindow: View {
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        GearSurfaceConsoleView(target: .localDaemon(port: LnxDefaults.port)) {
+            dismissWindow(id: LnxWindow.console)
+        }
+        .preferredColorScheme(.dark)
     }
 }
 #endif

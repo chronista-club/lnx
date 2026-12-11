@@ -6,6 +6,7 @@
 
 pub mod advertise;
 pub mod config;
+pub mod console;
 pub mod gear;
 pub mod heartbeat;
 pub mod identity;

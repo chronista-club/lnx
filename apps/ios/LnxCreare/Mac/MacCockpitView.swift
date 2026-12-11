@@ -17,6 +17,7 @@ struct MacCockpitView: View {
     @State private var selectedDeskName = "home"
     @State private var selectedGearID: String?
     @State private var offeringPairing = false
+    @State private var showingSurfaceConsole = false
     @State private var showingDemoGear = false
 
     private var lang: AppLanguage { langSettings.language }
@@ -83,6 +84,13 @@ struct MacCockpitView: View {
         .sheet(isPresented: $offeringPairing) {
             PairingOfferView { offeringPairing = false }
                 .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingSurfaceConsole) {
+            GearSurfaceConsoleView(target: .localDaemon(port: LnxDefaults.port)) {
+                showingSurfaceConsole = false
+            }
+            .frame(minWidth: 780, minHeight: 600)
+            .preferredColorScheme(.dark)
         }
         .onAppear { logs.tail.start() }
         .onDisappear { logs.tail.stop() }
@@ -284,6 +292,19 @@ struct MacCockpitView: View {
             .buttonStyle(.bordered)
             .tint(server.tracing ? .green : nil)
             .controlSize(.small)
+
+            Button {
+                showingSurfaceConsole = true
+            } label: {
+                HStack(spacing: 5) {
+                    Icon.view(.waveform, size: 13)
+                    Text(L10n.cockpitConsoleButton(lang))
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.small)
+            .accessibilityIdentifier("cockpit.surfaceConsole")
 
             Button {
                 offeringPairing = true

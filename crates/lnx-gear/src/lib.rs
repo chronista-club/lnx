@@ -13,6 +13,7 @@
 pub mod gear_input;
 pub mod gear_profile;
 pub mod keystage;
+pub mod l6max;
 pub mod roto_palette;
 pub mod roto_serial;
 

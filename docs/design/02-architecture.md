@@ -1,8 +1,8 @@
 # 02. lnx の構成 — Unison の上に載せる Signal Hub + Routing
 
 > **Status**: Draft（Status log 参照）
-> **Related**: [spec 01](../spec/01-core-concept.md)（機器と場をつなぐもの、場の同期）、[spec 02](../spec/02-creare.md)（統合のハブ、UI の方針）、[design 01](01-lnx-server-link.md)（最初の実装）、[design 03](03-gear-and-desk.md)（Gear 3D 資産と机配置）、`mem_1ChTKAVaEY4JhcPwSuBqPc`（midistage・maru・lnx 統合構想 6 Steps）、`mem_1ChTKc23Veo6sEXMJ16mAf`（火花: 全部まとめて Gear）、`mem_1ChTKAxCNTrpAgXr4XM1Cc`（Step 1）、`mem_1ChTKjX4gofAKD7vNcWB62`（Step 2）、`mem_1ChTLTLa5yr1LQ2CtNHo8p`（Step 3）、`mem_1ChTPJv4KqgX7AuML7cY5T`（Step 3.5: Lean 4 + Quint 形式検証）、`mem_1ChTQGKFcpBxpP2ArK6M9T`（Step 4: Mac メニューバー統合）、`mem_1ChTQm4n2KdX3Zs3xmEdKK`（Step 5: 3D 資産と机配置）、`mem_1ChTVF7sokPJFj9Xbo641w`（Step 6: Ladyland / VP の lnx 繋ぎ替え）、[archive/ARCHITECTURE.md](../archive/ARCHITECTURE.md)（前身、Deprecated）
-> **対象**: `Cargo.toml`, `Package.swift`, `rust-toolchain.toml`, `crates/lnx-protocol/`, `crates/lnx-gear/`, `crates/lnx-client/`, `crates/lnx-server/`, `clients/swift/`, `gear/`, `config/examples/`, `formal/lean/`, `formal/quint/`, `apps/ios/project.yml`
+> **Related**: [spec 01](../spec/01-core-concept.md)（機器と場をつなぐもの、場の同期）、[spec 02](../spec/02-creare.md)（統合のハブ、UI の方針）、[spec 03](../spec/03-gear-surface-kdl.md)（Gear Surface KDL & Luau 仕様）、[design 01](01-lnx-server-link.md)（最初の実装）、[design 03](03-gear-and-desk.md)（Gear 3D 資産と机配置）、[design 05](05-voice-ble-gear-console.md)（Scriptable Gear Surface & Voice Console）、`mem_1ChTKAVaEY4JhcPwSuBqPc`（midistage・maru・lnx 統合構想 6 Steps）、`mem_1ChTKc23Veo6sEXMJ16mAf`（火花: 全部まとめて Gear）、`mem_1ChTKAxCNTrpAgXr4XM1Cc`（Step 1）、`mem_1ChTKjX4gofAKD7vNcWB62`（Step 2）、`mem_1ChTLTLa5yr1LQ2CtNHo8p`（Step 3）、`mem_1ChTPJv4KqgX7AuML7cY5T`（Step 3.5: Lean 4 + Quint 形式検証）、`mem_1ChTQGKFcpBxpP2ArK6M9T`（Step 4: Mac メニューバー統合）、`mem_1ChTQm4n2KdX3Zs3xmEdKK`（Step 5: 3D 資産と机配置）、`mem_1ChTVF7sokPJFj9Xbo641w`（Step 6: Ladyland / VP の lnx 繋ぎ替え）、`mem_1ChvHW1ooNUMqGpvidBHGQ`（Scriptable Gear Surface & `@Generable` Voice Console）、[archive/ARCHITECTURE.md](../archive/ARCHITECTURE.md)（前身、Deprecated）
+> **対象**: `Cargo.toml`, `Package.swift`, `rust-toolchain.toml`, `crates/lnx-protocol/`, `crates/lnx-gear/`, `crates/lnx-surface/`, `crates/lnx-client/`, `crates/lnx-server/`, `clients/swift/`, `gear/`, `config/examples/`, `formal/lean/`, `formal/quint/`, `apps/ios/project.yml`
 
 ## Abstract
 
@@ -19,11 +19,12 @@ spec 01 の「機器と場をつなぐもの（links）」を、**「接続方�
 | 構成要素 | 場所 | 役割 | 現状 |
 |---|---|---|---|
 | **lnx-protocol** | `crates/lnx-protocol` | **[data + calculations]** どのアプリがどの Gear を使うかの wire 型と `Broker` 状態機械（presence / assignment / lease / phase / handoff / setup）。I/O なし | 動く（Step 2 で導入） |
-| **lnx-gear** | `crates/lnx-gear` | **[calculations]** Gear ごとの入力正規化（`GearInput` → `ControlEvent`）と表示投影・設定変換（`GearProfile` → `Present` / SysEx / ROTO serial & palette / Keystage）。**`maru`（14bit CC + `TRACK / PARAM / VALUE` SysEx 投影）**・ROTO・Keystage・LPD8・X-Touch・nanoKONTROL2 対応。I/O なし | 動く（Step 2 で導入） |
+| **lnx-gear** | `crates/lnx-gear` | **[calculations]** Gear ごとの入力正規化（`GearInput` → `ControlEvent`）と表示投影・設定変換（`GearProfile` → `Present` / SysEx / ROTO serial & palette / Keystage / `l6max` 非線形オーディオテーパー・ミキサー状態機械）。**`maru`（14bit CC + `TRACK / PARAM / VALUE` SysEx 投影）**・ROTO・Keystage・LPD8・X-Touch・nanoKONTROL2・ZOOM LiveTrak L6max 対応。I/O なし | 動く（Step 2 で導入、`l6max` 追加） |
+| **lnx-surface** | `crates/lnx-surface` | **[calculations + sandboxed script host]** spec バリデーション付き `club-kdl`（`SurfaceSpec`）と `mlua` Luau サンドボックス（`kdl.surface` / `kdl.parse` / `taper.*`、ホットリロード対応 `SurfaceHost`）による機材専用操作 UI & 双方向 MIDI マッピング定義エンジン（第一弾 `builtin/l6max.{kdl,luau}`） | 動く（[spec 03](../spec/03-gear-surface-kdl.md) / [design 05](05-voice-ble-gear-console.md)） |
 | **lnx-client** | `crates/lnx-client` | **[actions]** Rust SDK。Vantage Point 等のアプリが `lnx-server` の `gear` channel に接続し、Gear の使用権・引き継ぎ・setup・`SendMidi`・`Present` を行う窓口 | 動く（Step 3 で導入） |
 | **LnxClient（Swift）** | `clients/swift` | **[actions]** Swift Package SDK。Ladyland や Mac 版アプリが `lnx-server` の `gear` channel に接続し、仮想ポート許可表（`NativeAccess`）や Gear 操作を行う窓口 | 動く（Step 3 で導入） |
-| **lnx-server** | `crates/lnx-server` | **[actions]** lnx サーバ（Signal Hub + Router）。LAN 向け `session` / `registry`（`:12730`、Bonjour `_lnx._udp`）、手元用 `pairing`（`:12731`）、および Gear Runtime（`gear` channel、`endpoint.json`、CoreMIDI 独占・仮想ポート bridge・ROTO USB Serial・設定永続化）を 1 プロセスで担う | 動く（design 01 + Step 3 で Gear Runtime 統合） |
-| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版のメインウィンドウは `lnx-server`・`Gear`・`Desk`・`Registry`・`Live Dock`（流れログ / MIDI トレース）を 1 枚に統合したオールインワン・コクピット（`MacCockpitView`）で、メニューバーから `SMAppService` 常駐管理および Sparkle 2 によるアプリ内更新・同梱 `lnx-server` の安全な自動世代交代も担う | 動く。Mac 版コクピット・Sparkle 2 更新・同梱サーバ自動版合わせ・iOS / iPadOS 常時接続 |
+| **lnx-server** | `crates/lnx-server` | **[actions]** lnx サーバ（Signal Hub + Router）。LAN 向け `session` / `registry` / `console`（`:12730`、Bonjour `_lnx._udp`）、手元用 `pairing`（`:12731`）、および Gear Runtime（`gear` channel、`endpoint.json`、CoreMIDI 独占・仮想ポート bridge・非 lease 時の Surface 常時双方向 MIDI ミラー・ROTO USB Serial・設定永続化）を 1 プロセスで担う | 動く（design 01 + Step 3 + design 05 `console` 統合） |
+| **lnx creare**（Apple） | `apps/ios` | 入り口のアプリ。SwiftUI、一つのターゲットで iOS / macOS。Mac 版はオールインワン・コクピット（`MacCockpitView`）と `SMAppService` 常駐・Sparkle 2 更新に加え、ループバック `@Generable` 音声解釈ホスト & `CoreBluetooth` BLE ペリフェラル中継を担う。iOS / macOS 双方で `.luau` × `KDL` から動的描画される専用ミキサー画面（`GearSurfaceConsoleView`）とオンデバイス音声 Push-to-Talk を備える | 動く。Mac コクピット・Sparkle 2・iOS/macOS 常時接続・L6max Surface & `@Generable` Voice Console・BLE 現場直結 |
 
 ### Signal Hub + Routing の全体像
 
@@ -91,7 +92,7 @@ graph TB
 
 ### Rust workspace（`Cargo.toml`）
 
-- `[workspace]` の 4 member: `crates/lnx-protocol`, `crates/lnx-gear`, `crates/lnx-client`, `crates/lnx-server`
+- `[workspace]` の 5 member: `crates/lnx-protocol`, `crates/lnx-gear`, `crates/lnx-surface`, `crates/lnx-client`, `crates/lnx-server`
 - `workspace.package` は version `0.3.0`、edition 2024、license `MIT OR Apache-2.0`
 - `workspace.dependencies`: `libc`、`tokio`、`serde`、`serde_json`、`toml`
 - profile: release は `opt-level 3` / LTO / `codegen-units 1` / `panic = abort`
@@ -145,3 +146,4 @@ graph TB
 - 2026-12-05: `club-unison` を `2.5.0`（Rust `club-unison = "2.5"` / Swift `2.5.0`）へ更新し、Gear Hub の内部鍵ペア・新規作成時の自己署名証明書（`identity.rs`）を ECDSA P-384、QUIC 鍵交換を耐量子ハイブリッド `X25519MLKEM768` 既定へ移行した（既存のペアリング済み証明書は作り直さずそのまま互換維持）
 - 2026-12-06: 4 プロダクト統一裁定（`mem_1ChjK5XawJnDTwUYUY7sL2`）により Bundle ID を **`tech.anycreative.lnx`**（旧 `tech.anycreative.lnx.creare`）へ統一し、App Store / TestFlight 配信構成（`LnxCreareAppStore`、MAS での Sparkle 除外・App Sandbox・ROTO serial/USB 権限）と macOS App Group（`3EQKG4B352.tech.anycreative.lnx`）を追加した（詳細は [design 04](04-app-store-sandbox.md)）
 - 2026-12-05: Mac 版 `LnxCreare.app` に Sparkle 2（`destinationFilters: [macOS]`、gentle reminders で演奏・作業中の自動モーダル割り込みを禁止しメニュー・コクピットに「更新あり」を表示）と、同梱 `lnx-server` の版が新しくなった際に Gear lease 未使用タイミングで 1 度だけ自動再起動する `bundledServiceUpdate`、および公証済み DMG + EdDSA 署名付き `appcast.xml` 配布スクリプト（`scripts/build-mac-dist.sh`、`mise run mac:dist` / `mac:publish`、`mem_1ChiQq2KrjuYLhSfjyeXQk`）を導入した
+- 2026-12-12: `.luau` × spec 付き `club-kdl` による横展開可能な機材専用操作 UI エンジン（`crates/lnx-surface`、第一弾 `ZOOM LiveTrak L6max`）、実機との常時双方向 MIDI ミラー（`lnx-server` `console` チャネル + `SurfaceMirror`）、100% Apple `FoundationModels` `@Generable` によるオンデバイス音声・自然言語ミキサー操作、および Wi-Fi 無し現場向けの証明書由来 `HMAC-SHA256` BLE リレー（`CoreBluetooth`）を導入した（[spec 03](../spec/03-gear-surface-kdl.md) / [design 05](05-voice-ble-gear-console.md)、`mem_1ChvHW1ooNUMqGpvidBHGQ`）

@@ -74,6 +74,8 @@ struct NamingTests {
             for requiredKey in [
                 "NSCameraUsageDescription",
                 "NSMicrophoneUsageDescription",
+                "NSSpeechRecognitionUsageDescription",
+                "NSBluetoothAlwaysUsageDescription",
                 "NSLocalNetworkUsageDescription",
             ] {
                 let value = try #require(dict[requiredKey], "Missing \(requiredKey) in \(lang)")

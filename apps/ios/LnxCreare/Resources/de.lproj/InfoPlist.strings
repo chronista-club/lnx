@@ -1,3 +1,5 @@
 "NSCameraUsageDescription" = "Wird verwendet, um den Kopplungs-QR-Code von lnx auf Ihrem Mac zu scannen.";
-"NSMicrophoneUsageDescription" = "Wird verwendet, um Umgebungsgeräusche und Musik in Echtzeit-Visuals umzuwandeln.";
+"NSMicrophoneUsageDescription" = "Wird für die Sprachsteuerung des Mixers und Echtzeit-Audio-Visuals in lnx verwendet.";
+"NSSpeechRecognitionUsageDescription" = "Wird auf dem Gerät verwendet, um gesprochene Mixer-Befehle in lnx-Steuerungen umzuwandeln.";
+"NSBluetoothAlwaysUsageDescription" = "Wird verwendet, um iPhone und Mac ohne WLAN direkt über Bluetooth mit lnx zu verbinden.";
 "NSLocalNetworkUsageDescription" = "Wird verwendet, um lnx-Server in Ihrem lokalen Netzwerk zu finden und zu verbinden.";

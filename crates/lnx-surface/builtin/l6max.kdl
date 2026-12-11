@@ -1,0 +1,77 @@
+// ZOOM LiveTrak L6max — Gear Surface KDL Spec (docs/spec/03-gear-surface-kdl.md)
+surface "l6max" title="ZOOM LiveTrak L6max" midi-channel=1 {
+    strip 1 label="Ch 1" accent="#FF6E08" {
+        control "track.1.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=7 taper="l6_audio"
+        control "track.1.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=20
+        control "track.1.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=28 taper="center_pan"
+        control "track.1.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=40 taper="center_eq"
+        control "track.1.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=48 taper="center_eq"
+        control "track.1.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=56 taper="center_eq"
+        control "track.1.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=70 taper="l6_audio"
+        control "track.1.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=76 taper="l6_audio"
+        control "track.1.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=84 taper="l6_audio"
+    }
+    strip 2 label="Ch 2" accent="#FF6E08" {
+        control "track.2.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=8 taper="l6_audio"
+        control "track.2.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=21
+        control "track.2.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=29 taper="center_pan"
+        control "track.2.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=41 taper="center_eq"
+        control "track.2.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=49 taper="center_eq"
+        control "track.2.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=57 taper="center_eq"
+        control "track.2.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=71 taper="l6_audio"
+        control "track.2.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=77 taper="l6_audio"
+        control "track.2.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=85 taper="l6_audio"
+    }
+    strip 3 label="Ch 3" accent="#FF6E08" {
+        control "track.3.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=9 taper="l6_audio"
+        control "track.3.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=22
+        control "track.3.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=30 taper="center_pan"
+        control "track.3.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=42 taper="center_eq"
+        control "track.3.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=50 taper="center_eq"
+        control "track.3.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=58 taper="center_eq"
+        control "track.3.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=72 taper="l6_audio"
+        control "track.3.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=78 taper="l6_audio"
+        control "track.3.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=86 taper="l6_audio"
+    }
+    strip 4 label="Ch 4" accent="#FF6E08" {
+        control "track.4.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=10 taper="l6_audio"
+        control "track.4.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=23
+        control "track.4.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=31 taper="center_pan"
+        control "track.4.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=43 taper="center_eq"
+        control "track.4.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=51 taper="center_eq"
+        control "track.4.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=59 taper="center_eq"
+        control "track.4.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=73 taper="l6_audio"
+        control "track.4.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=79 taper="l6_audio"
+        control "track.4.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=87 taper="l6_audio"
+    }
+    strip 5 label="St 5" accent="#3B82F6" {
+        control "track.5.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=11 taper="l6_audio"
+        control "track.5.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=24
+        control "track.5.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=32 taper="center_pan"
+        control "track.5.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=44 taper="center_eq"
+        control "track.5.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=52 taper="center_eq"
+        control "track.5.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=60 taper="center_eq"
+        control "track.5.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=74 taper="l6_audio"
+        control "track.5.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=80 taper="l6_audio"
+        control "track.5.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=88 taper="l6_audio"
+    }
+    strip 6 label="St 6" accent="#3B82F6" {
+        control "track.6.volume" kind="fader" section="faders" label="Volume" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=12 taper="l6_audio"
+        control "track.6.mute" kind="toggle" section="faders" label="Mute" min=0.0 max=1.0 step=1.0 default=0.0 cc=25
+        control "track.6.pan" kind="knob" section="eq_pan" label="Pan" min=-64.0 max=63.0 step=1.0 default=0.0 cc=33 taper="center_pan"
+        control "track.6.eq_high" kind="knob" section="eq_pan" label="High" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=45 taper="center_eq"
+        control "track.6.eq_mid" kind="knob" section="eq_pan" label="Mid" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=53 taper="center_eq"
+        control "track.6.eq_low" kind="knob" section="eq_pan" label="Low" unit="dB" min=-12.0 max=12.0 step=0.5 default=0.0 cc=61 taper="center_eq"
+        control "track.6.aux1" kind="knob" section="sends" label="AUX 1" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=75 taper="l6_audio"
+        control "track.6.aux2" kind="knob" section="sends" label="AUX 2" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=81 taper="l6_audio"
+        control "track.6.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=89 taper="l6_audio"
+    }
+    master label="Master & Scene" {
+        control "master.volume" kind="fader" section="faders" label="Master" unit="dB" min=-60.0 max=10.0 step=0.5 default=0.0 cc=14 taper="l6_audio"
+        control "scene" kind="selector" section="scenes" label="Scene" min=1.0 max=8.0 step=1.0 default=1.0 program-change=#true
+        control "pad.1" kind="trigger" section="scenes" label="Pad 1" min=0.0 max=1.0 step=1.0 default=0.0 note=60
+        control "pad.2" kind="trigger" section="scenes" label="Pad 2" min=0.0 max=1.0 step=1.0 default=0.0 note=61
+        control "pad.3" kind="trigger" section="scenes" label="Pad 3" min=0.0 max=1.0 step=1.0 default=0.0 note=62
+        control "pad.4" kind="trigger" section="scenes" label="Pad 4" min=0.0 max=1.0 step=1.0 default=0.0 note=63
+    }
+}

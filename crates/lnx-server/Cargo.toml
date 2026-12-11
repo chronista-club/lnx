@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 lnx-protocol = { path = "../lnx-protocol" }
 lnx-gear = { path = "../lnx-gear" }
+lnx-surface = { path = "../lnx-surface" }
 # crates.io package = club-unison / Rust crate identifier = unison
 club-unison = "2.5"
 tokio = { workspace = true, features = ["full"] }
