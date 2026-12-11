@@ -152,7 +152,15 @@ async fn main() -> Result<()> {
 
     // 本体: 保存した自己署名証明書で LAN に開く（spawn は bind を済ませてから返る）
     let name = cfg.name.clone();
-    let server = serve::build(cfg).await?;
+    let console_hub = lnx_server::console::ConsoleHub::new(state_dir.join("surfaces"))?;
+    let registry = lnx_server::registry::Registry::new(cfg.servers.clone());
+    let server = serve::build_with_console(
+        cfg,
+        registry,
+        Arc::clone(&console_hub),
+        std::time::Instant::now(),
+    )
+    .await?;
     let listening = Arc::new(server)
         .listener(&cli.addr)
         .cert(id.cert_source())
@@ -272,23 +280,28 @@ async fn main() -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     let setup_worker: Option<std::thread::JoinHandle<()>> = None;
 
+    let worker_console = Arc::clone(&console_hub);
     let worker = std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
         {
-            let mut native = lnx_server::gear::native::NativeRuntime::new(shared);
+            let mut native = lnx_server::gear::native::NativeRuntime::with_console(
+                shared,
+                Some(worker_console.clone()),
+            );
             let mut ticks: u32 = 0;
             while worker_running.load(Ordering::Acquire) {
                 native.poll();
                 ticks = ticks.wrapping_add(1);
                 if ticks.is_multiple_of(20) {
                     lnx_server::gear::trace::refresh(&trace_dir);
+                    worker_console.poll_hot_reload();
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (worker_running, shared, trace_dir);
+            let _ = (worker_running, shared, trace_dir, worker_console);
         }
     });
 

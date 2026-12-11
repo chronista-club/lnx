@@ -1,4 +1,5 @@
 //! OS 境界。実機を開くのは NativeBridge::open だけで、列挙は read-only。
+use crate::console::ConsoleHub;
 use crate::gear::trace;
 use crate::gear::{
     inventory::{self, DevicePorts, Port},
@@ -493,9 +494,105 @@ impl Drop for NativeBridge {
     }
 }
 
+struct SurfaceMirror {
+    _client: Client,
+    _inputs: Vec<InputPort>,
+    sender: Option<mpsc::SyncSender<Vec<Vec<u8>>>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for SurfaceMirror {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn select_surface_ports(ports: &[Port], input: bool) -> Vec<Port> {
+    let dir_ports: Vec<_> = ports
+        .iter()
+        .filter(|p| p.input == input && !p.name.to_lowercase().contains("editor"))
+        .cloned()
+        .collect();
+    let mixer_ports: Vec<_> = dir_ports
+        .iter()
+        .filter(|p| p.name.to_lowercase().contains("mixer"))
+        .cloned()
+        .collect();
+    if !mixer_ports.is_empty() {
+        mixer_ports
+    } else {
+        dir_ports
+    }
+}
+
+impl SurfaceMirror {
+    fn open(console: Arc<ConsoleHub>, gear_id: &str, ports: &[Port]) -> anyhow::Result<Self> {
+        let client = os(Client::new("Lnx surface"))?;
+        let output = os(client.output_port("Lnx surface output"))?;
+        let out_uids: Vec<u32> = select_surface_ports(ports, false)
+            .into_iter()
+            .map(|p| p.uid)
+            .collect();
+        let (sender, receiver) = mpsc::sync_channel::<Vec<Vec<u8>>>(128);
+        let worker = thread::spawn(move || {
+            while let Ok(frames) = receiver.recv() {
+                let count = frames.len();
+                for (idx, bytes) in frames.into_iter().enumerate() {
+                    for &uid in &out_uids {
+                        if let Some(dest) = coremidi::Destinations
+                            .into_iter()
+                            .find(|d| d.unique_id() == Some(uid))
+                        {
+                            let _ = output.send(&dest, &PacketBuffer::new(0, &bytes));
+                        }
+                    }
+                    // 複数ステップのフェーダーランプは 12ms 間隔で滑らかに送出
+                    if count > 1 && idx + 1 < count {
+                        thread::sleep(std::time::Duration::from_millis(12));
+                    }
+                }
+            }
+        });
+
+        let mut inputs = Vec::new();
+        for port in select_surface_ports(ports, true) {
+            if let Some(source) = Source::from_unique_id(port.uid) {
+                let hub = Arc::clone(&console);
+                let gid = gear_id.to_string();
+                let stream = Mutex::new(MidiStream::default());
+                let input = os(client.input_port("Lnx surface input", move |packets| {
+                    let mut guard = stream.lock().expect("surface midi stream poisoned");
+                    for packet in packets.iter() {
+                        if let Ok(msgs) = guard.push(packet.data()) {
+                            for msg in msgs {
+                                hub.observe_hardware_midi(&gid, &msg);
+                            }
+                        }
+                    }
+                }))?;
+                if os(input.connect_source(&source)).is_ok() {
+                    inputs.push(input);
+                }
+            }
+        }
+
+        Ok(Self {
+            _client: client,
+            _inputs: inputs,
+            sender: Some(sender),
+            worker: Some(worker),
+        })
+    }
+}
+
 pub struct NativeRuntime {
     runtime: Shared,
+    console: Option<Arc<ConsoleHub>>,
     bridges: BTreeMap<String, NativeBridge>,
+    surface_mirrors: Arc<Mutex<BTreeMap<String, SurfaceMirror>>>,
     inventory: BTreeMap<String, DevicePorts>,
 }
 impl Drop for NativeRuntime {
@@ -514,15 +611,40 @@ impl Drop for NativeRuntime {
             r.output_sinks.clear();
             r.native_bindings.clear();
         }
+        self.surface_mirrors
+            .lock()
+            .expect("surface_mirrors poisoned")
+            .clear();
         self.bridges.clear();
     }
 }
 impl NativeRuntime {
     pub fn new(runtime: Shared) -> Self {
+        Self::with_console(runtime, None)
+    }
+
+    pub fn with_console(runtime: Shared, console: Option<Arc<ConsoleHub>>) -> Self {
         start_notify_thread();
+        let surface_mirrors: Arc<Mutex<BTreeMap<String, SurfaceMirror>>> =
+            Arc::new(Mutex::new(BTreeMap::new()));
+        if let Some(ref hub) = console {
+            let mirrors_ref = Arc::clone(&surface_mirrors);
+            hub.set_midi_sink(Arc::new(move |gear_id, frames| {
+                if let Some(mirror) = mirrors_ref
+                    .lock()
+                    .expect("surface_mirrors poisoned")
+                    .get(gear_id)
+                    && let Some(ref tx) = mirror.sender
+                {
+                    let _ = tx.try_send(frames);
+                }
+            }));
+        }
         Self {
             runtime,
+            console,
             bridges: BTreeMap::new(),
+            surface_mirrors,
             inventory: BTreeMap::new(),
         }
     }
@@ -664,6 +786,60 @@ impl NativeRuntime {
                         }
                     }
                 }
+            }
+        }
+        // Surface 対応 Gear（l6max 等）の常時双方向 MIDI ミラーを調停（他アプリが Active / Releasing 中は即座に解放）
+        if let Some(ref hub) = self.console {
+            let managed = hub.managed_gear_ids();
+            for gid in managed {
+                let state_opt = self
+                    .runtime
+                    .lock()
+                    .expect("runtime mutex poisoned")
+                    .broker
+                    .gears
+                    .get(&gid)
+                    .cloned();
+                let ports = self
+                    .inventory
+                    .get(&gid)
+                    .map(|d| d.ports.clone())
+                    .unwrap_or_default();
+                let present = !ports.is_empty();
+                let leased_by = state_opt.as_ref().and_then(|s| {
+                    if matches!(s.phase, Phase::Active | Phase::Releasing) {
+                        Some(
+                            s.assignment
+                                .client_id
+                                .clone()
+                                .unwrap_or_else(|| "external".into()),
+                        )
+                    } else {
+                        None
+                    }
+                });
+
+                if !present || leased_by.is_some() {
+                    self.surface_mirrors
+                        .lock()
+                        .expect("surface_mirrors poisoned")
+                        .remove(&gid);
+                } else {
+                    let already_open = self
+                        .surface_mirrors
+                        .lock()
+                        .expect("surface_mirrors poisoned")
+                        .contains_key(&gid);
+                    if !already_open
+                        && let Ok(mirror) = SurfaceMirror::open(Arc::clone(hub), &gid, &ports)
+                    {
+                        self.surface_mirrors
+                            .lock()
+                            .expect("surface_mirrors poisoned")
+                            .insert(gid.clone(), mirror);
+                    }
+                }
+                hub.set_hardware_status(&gid, present, leased_by);
             }
         }
         // 挿抜・引き継ぎ完了など、この poll で起きた状態の変化に対して setup 切り替えを積み、info に出す

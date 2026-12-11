@@ -9,6 +9,7 @@ use unison::network::channel::UnisonChannel;
 use unison::network::{MessageType, NetworkError, ProtocolServer};
 
 use crate::config::ServerConfig;
+use crate::console::{ConsoleHub, serve_console};
 use crate::heartbeat::{self, Heartbeat};
 use crate::identity::{ServerIdentity, pairing_url};
 use crate::registry::Registry;
@@ -29,6 +30,16 @@ pub async fn build_with(
     registry: Registry,
     started: Instant,
 ) -> Result<ProtocolServer, NetworkError> {
+    build_with_console(cfg, registry, ConsoleHub::in_memory(), started).await
+}
+
+/// console hub も外から渡す版（実機 MIDI ミラーや統合テストと共有するため）
+pub async fn build_with_console(
+    cfg: ServerConfig,
+    registry: Registry,
+    console: Arc<ConsoleHub>,
+    started: Instant,
+) -> Result<ProtocolServer, NetworkError> {
     let server = ProtocolServer::with_identity(&cfg.name, VERSION, NAMESPACE);
     server.enable_discovery(LNX_KDL).await?;
 
@@ -44,6 +55,13 @@ pub async fn build_with(
         .register_channel("registry", move |_ctx, stream| {
             let registry = registry.clone();
             async move { serve_registry(registry, Arc::new(UnisonChannel::new(stream))).await }
+        })
+        .await;
+
+    server
+        .register_channel("console", move |_ctx, stream| {
+            let console = console.clone();
+            async move { serve_console(console, Arc::new(UnisonChannel::new(stream))).await }
         })
         .await;
 

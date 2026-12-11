@@ -145,6 +145,24 @@ enum L10n {
         )
     }
 
+    static func surfaceConsoleButton(_ lang: AppLanguage) -> String {
+        tr(
+            lang,
+            en: "L6max Mixer & Voice",
+            ja: "L6max ミキサー & 音声",
+            de: "L6max Mixer & Sprache"
+        )
+    }
+
+    static func cockpitConsoleButton(_ lang: AppLanguage) -> String {
+        tr(
+            lang,
+            en: "Mixer & Voice",
+            ja: "ミキサー & 音声",
+            de: "Mixer & Sprache"
+        )
+    }
+
     static func audioWaveTitle(_ lang: AppLanguage) -> String {
         tr(lang, en: "Live Sound Wave", ja: "ライブ・サウンドウェーブ", de: "Live-Klangwelle")
     }

@@ -1,3 +1,5 @@
 "NSCameraUsageDescription" = "lnx の画面に出ているペアリングの QR を読むために、カメラを使います。";
-"NSMicrophoneUsageDescription" = "周囲の音をビジュアルに変えるために、マイクを使います。";
+"NSMicrophoneUsageDescription" = "音声でのミキサー操作と、周囲の音のリアルタイム・ビジュアル化のためにマイクを使います。";
+"NSSpeechRecognitionUsageDescription" = "声の指示をオンデバイスで認識し、lnx の機材操作に変換するために使います。";
+"NSBluetoothAlwaysUsageDescription" = "Wi-Fi が無い現場でも iPhone と Mac の lnx を Bluetooth で直接つなぐために使います。";
 "NSLocalNetworkUsageDescription" = "同じネットワークにいる lnx サーバを見つけてつなぐために使います。";

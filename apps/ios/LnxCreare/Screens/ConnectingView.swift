@@ -17,6 +17,7 @@ struct ConnectingView: View {
     private var langSettings: LanguageSettings { .shared }
     @State private var wave = AudioWaveController()
     @State private var showingGearDesk = false
+    @State private var showingSurfaceConsole = false
     @State private var showingManualPairing = false
 
     private var lang: AppLanguage { langSettings.language }
@@ -42,6 +43,15 @@ struct ConnectingView: View {
         .sheet(isPresented: $showingGearDesk) {
             GearDeskView { showingGearDesk = false }
                 .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented: $showingSurfaceConsole) {
+            GearSurfaceConsoleView(target: target) { showingSurfaceConsole = false }
+                .preferredColorScheme(.dark)
+        }
+        .onAppear {
+            #if !os(macOS)
+            BleConsoleCentralClient.shared.startScanning()
+            #endif
         }
         .sheet(isPresented: $showingManualPairing) {
             ZStack {
@@ -84,6 +94,24 @@ struct ConnectingView: View {
                 .foregroundStyle(.white.opacity(0.80))
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 4)
+            #if !os(macOS)
+            if BleConsoleCentralClient.shared.isConnected,
+               let bleName = BleConsoleCentralClient.shared.matchedServerName
+            {
+                Button {
+                    showingSurfaceConsole = true
+                } label: {
+                    Text("BLE Direct · \(bleName)")
+                        .font(.caption2.monospaced().weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.cyan, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("connecting.bleDirect")
+            }
+            #endif
             if case .host? = target, case .reconnecting = state {
                 Button(L10n.repairButton(lang), action: onRepair)
                     .font(.caption.weight(.semibold))
@@ -98,16 +126,48 @@ struct ConnectingView: View {
     }
 
     private var actionGrid: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                gearDeskActionButton
-                manualPairActionButton
-            }
-            VStack(spacing: 10) {
-                gearDeskActionButton
-                manualPairActionButton
+        VStack(spacing: 10) {
+            surfaceConsoleActionButton
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    gearDeskActionButton
+                    manualPairActionButton
+                }
+                VStack(spacing: 10) {
+                    gearDeskActionButton
+                    manualPairActionButton
+                }
             }
         }
+    }
+
+    private var surfaceConsoleActionButton: some View {
+        Button {
+            showingSurfaceConsole = true
+        } label: {
+            HStack(spacing: 10) {
+                Icon.view(.waveform, size: 18)
+                    .foregroundStyle(Color.orange)
+                Text(L10n.surfaceConsoleButton(lang))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Icon.view(.caretRight, size: 14)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Color.orange.opacity(0.20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.orange.opacity(0.60), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("standalone.surfaceConsole")
     }
 
     private var gearDeskActionButton: some View {

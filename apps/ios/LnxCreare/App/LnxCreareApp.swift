@@ -15,6 +15,7 @@ struct LnxCreareApp: App {
         let server = ServerMenuModel(residency: BundledServer(), gearProbe: probe)
         server.startWatching()
         _server = State(initialValue: server)
+        MacConsoleAgentHost.shared.startIfNeeded()
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
@@ -36,6 +37,10 @@ struct LnxCreareApp: App {
             PairingWindow()
         }
         .windowResizability(.contentSize)
+        Window(L10n.surfaceConsoleButton(languageSettings.language), id: LnxWindow.console) {
+            SurfaceConsoleWindow()
+        }
+        .defaultSize(width: 820, height: 640)
         MenuBarExtra {
             LnxMenu(model: server, logs: gearLogs, updater: updater)
         } label: {

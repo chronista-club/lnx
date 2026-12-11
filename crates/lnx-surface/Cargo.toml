@@ -1,0 +1,19 @@
+[package]
+name = "lnx-surface"
+description = "lnx — spec 付き KDL (club-kdl) × サンドボックス Luau (mlua) による Gear Surface 定義・双方向 MIDI 同期ランタイム"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+lnx-gear = { path = "../lnx-gear" }
+club-kdl = "0.17"
+mlua = { version = "0.12", features = ["luau", "send", "serde"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
