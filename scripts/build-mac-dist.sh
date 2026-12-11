@@ -102,7 +102,7 @@ if [ "$PUBLISH" = "1" ]; then
     fi
 fi
 SHORT_VERSION="$CARGO_VERSION"
-BUILD_VERSION="$(git rev-list --count HEAD)"
+BUILD_VERSION="$(git rev-list --count HEAD origin/master 2>/dev/null || git rev-list --count HEAD)"
 BUILD_COMMIT="$(git rev-parse --short HEAD)"
 
 echo "==> Xcode プロジェクト生成 & Release ビルド（version ${SHORT_VERSION}, build ${BUILD_VERSION}.${BUILD_COMMIT}）"
@@ -148,9 +148,10 @@ if [ -n "$IDENTITY" ] && [ "$IDENTITY" != "-" ]; then
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPK/Autoupdate"
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPK/Updater.app"
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$CONTENTS/Frameworks/Sparkle.framework"
+    ENTITLEMENTS="$IOS_DIR/Entitlements/LnxCreare-HardenedRuntime-macOS.entitlements"
     codesign --force --options runtime --timestamp --identifier tech.anycreative.lnx-server --sign "$IDENTITY" "$CONTENTS/MacOS/lnx-server"
-    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$CONTENTS/MacOS/LnxCreare"
-    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$CONTENTS/MacOS/LnxCreare"
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
     codesign --verify --deep --strict --verbose=1 "$APP" 2>&1 | sed 's/^/    /'
 else
     echo "==> ad-hoc 署名（Developer ID 未指定）"
