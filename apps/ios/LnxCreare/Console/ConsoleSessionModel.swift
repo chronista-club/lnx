@@ -386,7 +386,9 @@ final class ConsoleSessionModel {
         }
 
         let masterControls: [SurfaceControlSpec] = [
-            SurfaceControlSpec(id: "master.volume", kind: .fader, section: "faders", label: "Master", unit: "dB", min: -60, max: 10, step: 0.5, defaultValue: 0.0, cc: 14, note: nil, programChange: false, taper: .l6Audio),
+            SurfaceControlSpec(id: "master.volume", kind: .fader, section: "faders", label: "MASTER", unit: "dB", min: -60, max: 10, step: 0.5, defaultValue: 0.0, cc: 14, note: nil, programChange: false, taper: .l6Audio, accent: "#F43F5E"),
+            SurfaceControlSpec(id: "monitor.volume", kind: .fader, section: "faders", label: "MONITOR", unit: "dB", min: -60, max: 10, step: 0.5, defaultValue: -6.0, cc: 15, note: nil, programChange: false, taper: .l6Audio, accent: "#06B6D4"),
+            SurfaceControlSpec(id: "sub_out.volume", kind: .fader, section: "faders", label: "SUB-OUT", unit: "dB", min: -60, max: 10, step: 0.5, defaultValue: -6.0, cc: 16, note: nil, programChange: false, taper: .l6Audio, accent: "#10B981"),
             SurfaceControlSpec(id: "scene", kind: .selector, section: "scenes", label: "Scene", unit: nil, min: 1, max: 8, step: 1, defaultValue: 1, cc: nil, note: nil, programChange: true, taper: .linear),
             SurfaceControlSpec(id: "pad.1", kind: .trigger, section: "scenes", label: "Pad 1", unit: nil, min: 0, max: 1, step: 1, defaultValue: 0, cc: nil, note: 60, programChange: false, taper: .linear),
             SurfaceControlSpec(id: "pad.2", kind: .trigger, section: "scenes", label: "Pad 2", unit: nil, min: 0, max: 1, step: 1, defaultValue: 0, cc: nil, note: 61, programChange: false, taper: .linear),

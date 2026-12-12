@@ -89,7 +89,7 @@ struct MacCockpitView: View {
             GearSurfaceConsoleView(target: .localDaemon(port: LnxDefaults.port)) {
                 showingSurfaceConsole = false
             }
-            .frame(minWidth: 780, minHeight: 600)
+            .frame(minWidth: 940, minHeight: 600)
             .preferredColorScheme(.dark)
         }
         .onAppear { logs.tail.start() }

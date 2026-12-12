@@ -210,7 +210,10 @@ struct GearSurfaceConsoleView: View {
     }
 
     private var fadersSection: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let masterFaders = (session.snapshot.spec.master?.controls ?? []).filter {
+            $0.kind == .fader && $0.section == "faders"
+        }
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(session.snapshot.spec.strips) { strip in
                     faderStripCard(
@@ -220,15 +223,21 @@ struct GearSurfaceConsoleView: View {
                         mute: strip.controls.first { $0.kind == .toggle && $0.section == "faders" }
                     )
                 }
-                if let master = session.snapshot.spec.master,
-                   let masterFader = master.controls.first(where: { $0.kind == .fader })
-                {
-                    faderStripCard(
-                        title: "MASTER",
-                        accentHex: "#F43F5E",
-                        fader: masterFader,
-                        mute: nil
-                    )
+                if !masterFaders.isEmpty {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: 1)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 2)
+
+                    ForEach(masterFaders) { outFader in
+                        faderStripCard(
+                            title: outFader.label,
+                            accentHex: outFader.accent ?? "#F43F5E",
+                            fader: outFader,
+                            mute: nil
+                        )
+                    }
                 }
             }
             .padding(.vertical, 4)

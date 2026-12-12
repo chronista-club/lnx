@@ -40,7 +40,7 @@ struct LnxCreareApp: App {
         Window(L10n.surfaceConsoleButton(languageSettings.language), id: LnxWindow.console) {
             SurfaceConsoleWindow()
         }
-        .defaultSize(width: 820, height: 640)
+        .defaultSize(width: 960, height: 640)
         MenuBarExtra {
             LnxMenu(model: server, logs: gearLogs, updater: updater)
         } label: {

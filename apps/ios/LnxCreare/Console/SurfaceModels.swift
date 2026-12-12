@@ -32,9 +32,10 @@ struct SurfaceControlSpec: Codable, Sendable, Equatable, Identifiable {
     var note: UInt8?
     var programChange: Bool
     var taper: SurfaceTaperKind
+    var accent: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, section, label, unit, min, max, step, cc, note, taper
+        case id, kind, section, label, unit, min, max, step, cc, note, taper, accent
         case defaultValue = "default_value"
         case programChange = "program_change"
     }

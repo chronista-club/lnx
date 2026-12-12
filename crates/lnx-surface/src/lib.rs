@@ -99,6 +99,8 @@ pub struct SurfaceControl {
     pub program_change: bool,
     #[kdl(property, default)]
     pub taper: TaperKind,
+    #[kdl(property, default)]
+    pub accent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, KdlDeserialize, KdlSerialize)]
@@ -396,18 +398,17 @@ fn format_control_summary(
     prev: f64,
     next: f64,
 ) -> String {
-    let owner = spec
+    let strip_owner = spec
         .strips
         .iter()
         .find(|s| s.controls.iter().any(|c| c.id == ctrl.id))
-        .map(|s| s.label.as_str())
-        .unwrap_or("Master");
+        .map(|s| s.label.as_str());
+    let title = match strip_owner {
+        Some(owner) => format!("{owner} {}", ctrl.label),
+        None => ctrl.label.clone(),
+    };
     match ctrl.kind {
-        ControlKind::Toggle => format!(
-            "{owner} {}: {}",
-            ctrl.label,
-            if next >= 0.5 { "ON" } else { "OFF" }
-        ),
+        ControlKind::Toggle => format!("{title}: {}", if next >= 0.5 { "ON" } else { "OFF" }),
         ControlKind::Trigger => format!("{} をトリガーしました", ctrl.label),
         ControlKind::Selector => format!("{}: {:.0}", ctrl.label, next),
         ControlKind::Fader | ControlKind::Knob => {
@@ -424,7 +425,7 @@ fn format_control_summary(
                     format!("{v:.0}")
                 }
             };
-            format!("{owner} {}: {} → {}", ctrl.label, fmt_v(prev), fmt_v(next))
+            format!("{title}: {} → {}", fmt_v(prev), fmt_v(next))
         }
     }
 }
@@ -1069,6 +1070,43 @@ mod tests {
 
         let scene_changed = inst.observe_midi(&[0xC0, 4]);
         assert_eq!(scene_changed["scene"], 5.0);
+
+        // MONITOR (cc=15) と SUB-OUT (cc=16) の出力フェーダー操作＆実機 MIDI 逆方向同期
+        let out_edits = inst
+            .apply_edits(&[
+                ControlEdit {
+                    control_id: "monitor.volume".into(),
+                    mode: EditMode::Delta,
+                    value: 3.0,
+                },
+                ControlEdit {
+                    control_id: "sub_out.volume".into(),
+                    mode: EditMode::Set,
+                    value: 0.0,
+                },
+            ])
+            .unwrap();
+        assert!((inst.values()["monitor.volume"] - (-3.0)).abs() < 0.25);
+        assert!((inst.values()["sub_out.volume"] - 0.0).abs() < 0.05);
+        assert!(out_edits.summaries.iter().any(|s| s.contains("MONITOR:")));
+        assert!(out_edits.summaries.iter().any(|s| s.contains("SUB-OUT:")));
+        assert!(
+            out_edits
+                .midi_frames
+                .iter()
+                .any(|f| f[0] == 0xB0 && f[1] == 15)
+        );
+        assert!(
+            out_edits
+                .midi_frames
+                .iter()
+                .any(|f| f == &vec![0xB0, 16, 100])
+        );
+
+        let mon_hw = inst.observe_midi(&[0xB0, 15, 100]);
+        assert!((mon_hw["monitor.volume"] - 0.0).abs() < 0.05);
+        let sub_hw = inst.observe_midi(&[0xB0, 16, 40]);
+        assert!((sub_hw["sub_out.volume"] - (-20.0)).abs() < 0.05);
     }
 
     #[test]
