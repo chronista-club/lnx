@@ -1,4 +1,5 @@
 import Foundation
+import Speech
 import Testing
 @testable import LnxCreare
 
@@ -208,5 +209,16 @@ struct ConsoleSurfaceTests {
             #expect(!L10n.surfaceConsoleButton(lang).isEmpty)
             #expect(!L10n.cockpitConsoleButton(lang).isEmpty)
         }
+    }
+
+    @MainActor
+    @Test("Speech 認可コールバックが TCC のバックグラウンドキュー (default-qos) から返っても MainActor 隔離クラッシュしない")
+    func speechAuthAndResultCallbacksSurviveBackgroundDispatchQueue() async {
+        let authorized = await SpeechCallbackBridge.requestSpeechAuth { completion in
+            DispatchQueue.global(qos: .default).async {
+                completion(.authorized)
+            }
+        }
+        #expect(authorized == true)
     }
 }
