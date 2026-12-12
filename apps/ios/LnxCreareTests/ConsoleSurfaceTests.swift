@@ -227,4 +227,54 @@ struct ConsoleSurfaceTests {
         }
         #expect(authorized == true)
     }
+
+    @Test("「リンク」呼びかけ文頭アナライザが雑談・短すぎる断片・適正長プレフィックス・URL雑談除外・コマンド抽出を正しく判定する")
+    func linkPrefixAnalyzerHandlesWakeAliasesWindowAndUrlRejection() {
+        // 1. 雑談のみ -> noCandidate (通信ゼロ)
+        #expect(
+            LinkPrefixAnalyzer.evaluate(transcript: "次のサビもう一回合わせてみようか") == .noCandidate
+        )
+        // 英単語の中の "link" ("blinking") には誤反応しない
+        #expect(
+            LinkPrefixAnalyzer.evaluate(transcript: "the LED is blinking fast") == .noCandidate
+        )
+
+        // 2. 「リンク」直後で後続がまだ4文字未満 -> waitingForMoreContext
+        #expect(
+            LinkPrefixAnalyzer.evaluate(transcript: "ねえリンク、1ト", isPausedOrFinal: false)
+                == .waitingForMoreContext(anchorCharOffset: 2)
+        )
+        // ただし一息ついた（isPausedOrFinal = true）ならその時点で System 1 判定へ進める
+        if case .readyToJudge(let anchor, let win) = LinkPrefixAnalyzer.evaluate(
+            transcript: "ねえリンク",
+            isPausedOrFinal: true
+        ) {
+            #expect(anchor == 2)
+            #expect(win.contains("リンク"))
+        } else {
+            Issue.record("Expected readyToJudge on pause after wake word")
+        }
+
+        // 3. 後続が4文字以上に達した瞬間 -> readyToJudge (先行文脈も最大8文字保持)
+        if case .readyToJudge(let anchor, let win) = LinkPrefixAnalyzer.evaluate(
+            transcript: "リンク、1トラックのボリューム3dB上げて"
+        ) {
+            #expect(anchor == 0)
+            #expect(win.hasPrefix("リンク、1トラック"))
+            let cmd = LinkPrefixAnalyzer.extractCommand(
+                from: "リンク、1トラックのボリューム3dB上げて",
+                anchorCharOffset: anchor
+            )
+            #expect(cmd == "1トラックのボリューム3dB上げて")
+        } else {
+            Issue.record("Expected readyToJudge for valid Link call")
+        }
+
+        // 4. STT 表記揺れ（「りんく」「リング」「Link」）の吸収と URL 雑談ヒューリスティック除外
+        #expect(LinkPrefixAnalyzer.heuristicIsAddressed(prefixWindow: "リンク、モニター少し下げて") == true)
+        #expect(LinkPrefixAnalyzer.heuristicIsAddressed(prefixWindow: "リング、1トラ上げて") == true)
+        #expect(LinkPrefixAnalyzer.heuristicIsAddressed(prefixWindow: "Link, mute track 2") == true)
+        #expect(LinkPrefixAnalyzer.heuristicIsAddressed(prefixWindow: "さっきのリンク送ったよ") == false)
+        #expect(LinkPrefixAnalyzer.heuristicIsAddressed(prefixWindow: "LINEにリンク貼っといた") == false)
+    }
 }

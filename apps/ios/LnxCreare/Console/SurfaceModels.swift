@@ -159,10 +159,11 @@ struct ConsoleWireEventPayload: Codable, Sendable, Equatable {
     var requestId: String?
     var gearId: String?
     var prompt: String?
+    var prefix: String?
     var locale: String?
 
     enum CodingKeys: String, CodingKey {
-        case snapshot, summary, prompt, locale
+        case snapshot, summary, prompt, prefix, locale
         case requestId = "request_id"
         case gearId = "gear_id"
     }
@@ -250,5 +251,40 @@ struct SubmitAgentPlanRequest: UnisonRequest {
 }
 
 struct SubmitAgentPlanResponse: Codable, Sendable, Equatable {
+    var ok: Bool
+}
+
+struct CheckCallRequest: UnisonRequest {
+    static let method = "CheckCall"
+    typealias Response = CheckCallResponse
+    var prefix: String
+    var locale: String
+}
+
+struct CheckCallResponse: Codable, Sendable, Equatable {
+    var ok: Bool
+    var addressed: Bool
+    var probability: Double?
+    var provider: String
+    var error: String?
+}
+
+struct SubmitCallCheckRequest: UnisonRequest {
+    static let method = "SubmitCallCheck"
+    typealias Response = SubmitCallCheckResponse
+    var requestId: String
+    var ok: Bool
+    var addressed: Bool
+    var probability: Double?
+    var provider: String
+    var error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case requestId = "request_id"
+        case ok, addressed, probability, provider, error
+    }
+}
+
+struct SubmitCallCheckResponse: Codable, Sendable, Equatable {
     var ok: Bool
 }

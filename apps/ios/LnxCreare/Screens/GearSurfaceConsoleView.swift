@@ -141,7 +141,7 @@ struct GearSurfaceConsoleView: View {
     private var aiStatusBadge: some View {
         let ready = session.snapshot.agentAvailable || GenerableSurfaceAgent.isAvailable
         return statusPill(
-            text: ready ? "@Generable AI" : "AI Off",
+            text: ready ? "Link (@Generable)" : "Link Off",
             dotColor: ready ? Color.purple : Color.gray
         )
     }
@@ -454,10 +454,10 @@ struct GearSurfaceConsoleView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(session.messages.suffix(8)) { entry in
                             HStack(alignment: .top, spacing: 6) {
-                                Text(entry.role == .user ? "YOU" : "AI")
+                                Text(entry.role == .user ? "YOU" : "LINK")
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundStyle(entry.role == .user ? Color.cyan : Color.purple)
-                                    .frame(width: 28, alignment: .leading)
+                                    .frame(width: 34, alignment: .leading)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.text)
                                         .font(.caption)
@@ -492,6 +492,8 @@ struct GearSurfaceConsoleView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.red.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+            } else if speech.isStandbyEnabled {
+                standbyStatusBanner
             } else if let speechErr = speech.errorMessage {
                 Text(speechErr)
                     .font(.caption)
@@ -519,6 +521,38 @@ struct GearSurfaceConsoleView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("console.mic")
+
+                Button {
+                    speech.toggleStandby(
+                        localeIdentifier: speechLocaleIdentifier,
+                        shouldSuppress: { session.isSpeakingTTS || session.isBusy },
+                        checkWake: { prefix in
+                            await session.checkWakeCall(prefix: prefix, language: lang)
+                        },
+                        onCommand: { command in
+                            Task { await session.sendPrompt(command, language: lang) }
+                        }
+                    )
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(standbyButtonDotColor)
+                            .frame(width: 8, height: 8)
+                        Text(standbyButtonLabel)
+                            .font(.footnote.weight(.bold))
+                    }
+                    .foregroundStyle(speech.isStandbyEnabled ? .black : .white.opacity(0.88))
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
+                    .background(
+                        speech.isStandbyEnabled
+                            ? standbyActiveBackgroundColor
+                            : Color.white.opacity(0.09),
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("console.linkStandby")
 
                 TextField(promptPlaceholder, text: $promptInput)
                     .textFieldStyle(.plain)
@@ -620,9 +654,110 @@ struct GearSurfaceConsoleView: View {
 
     private var promptPlaceholder: String {
         switch lang {
-        case .en: "Ask @Generable AI (e.g. Track 1 +3 dB, mute Ch 2)…"
-        case .ja: "@Generable AI に指示（例：1トラック 3dB上げて）…"
-        case .de: "@Generable KI fragen (z. B. Spur 1 +3 dB)…"
+        case .en: "Ask Link (e.g. Track 1 +3 dB, mute Ch 2)…"
+        case .ja: "リンクに指示（例：1トラック 3dB上げて）…"
+        case .de: "Link fragen (z. B. Spur 1 +3 dB)…"
+        }
+    }
+
+    private var standbyButtonLabel: String {
+        switch speech.standbyPhase {
+        case .off, .listeningForWake:
+            return switch lang {
+            case .en: speech.isStandbyEnabled ? "Link: ON" : "Call Link"
+            case .ja: speech.isStandbyEnabled ? "リンク待機 ON" : "リンク待機"
+            case .de: speech.isStandbyEnabled ? "Link: AN" : "Link-Ruf"
+            }
+        case .checkingWake:
+            return lang == .ja ? "リンク判定中…" : "Checking…"
+        case .capturingCommand:
+            return lang == .ja ? "リンク応答中" : "Link Listening"
+        }
+    }
+
+    private var standbyButtonDotColor: Color {
+        switch speech.standbyPhase {
+        case .off:
+            Color.green.opacity(0.85)
+        case .listeningForWake:
+            Color.black
+        case .checkingWake:
+            Color.purple
+        case .capturingCommand:
+            Color.red
+        }
+    }
+
+    private var standbyActiveBackgroundColor: Color {
+        switch speech.standbyPhase {
+        case .capturingCommand:
+            Color.orange
+        case .checkingWake:
+            Color.cyan
+        default:
+            Color.green
+        }
+    }
+
+    @ViewBuilder
+    private var standbyStatusBanner: some View {
+        switch speech.standbyPhase {
+        case .off:
+            EmptyView()
+        case .listeningForWake:
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 8, height: 8)
+                Text(
+                    lang == .ja
+                        ? "リンク待機中 — 「リンク、1トラック 3dB 上げて」のように話しかけてください（雑談は自動スルー）"
+                        : "Link standby — Say “Link, turn Track 1 up 3 dB” (studio chatter is ignored)"
+                )
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.green.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+
+        case .checkingWake(let prefix):
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.cyan)
+                Text(lang == .ja ? "呼びかけ判定中: “\(prefix)”" : "Checking wake prefix: “\(prefix)”")
+                    .font(.caption)
+                    .foregroundStyle(Color.cyan)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+
+        case .capturingCommand(let liveCommand, let provider):
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 9, height: 9)
+                Text(
+                    liveCommand.isEmpty
+                        ? (lang == .ja ? "リンクが聞いています… 続けて指示をどうぞ" : "Link is listening…")
+                        : (lang == .ja ? "リンク聞き取り中: \(liveCommand)" : "Link hearing: \(liveCommand)")
+                )
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                Spacer()
+                Text(provider.uppercased())
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Color.orange)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.orange.opacity(0.20), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 }

@@ -49,6 +49,7 @@ flowchart LR
 | スクリプト構成 | **`.luau`（`mlua` Luau サンドボックス）内から spec バリデーション付きの `club-kdl`（`kdl.surface` / `kdl.parse`）を呼べる構成** | 「`.luau`からkdl使えるようにしたら、やりたい放題だね」「kdlはspec付」（mako 裁定 2026-12-12）。レイアウト宣言の美しさと機材固有ロジックの自由度を両立する |
 | 実機との状態同期 | **`lnx-server` が非 lease 中の Surface 対応 Gear と常時双方向 MIDI 同期し、`SurfaceChanged` で全クライアントへ即時配信** | 「Lnx側は常に最新のL6maxと値や表示が同期してる」（mako 裁定 2026-12-12）。実機のノブを回してから「+3dB 上げて」と言っても現在値起点で正確に動く |
 | 自然言語の解釈 | **100% Apple `FoundationModels` `@Generable`（手書き NLP パーサーなし）** | 「どっちに振り分けられるか考えたくない」（mako 裁定 2026-12-12）。Surface の `controls` 一覧をプロンプトに渡すため、新しい Gear の `.luau`/`.kdl` を足すだけで声の操作も自動で横展開される |
+| ハンズフリー呼びかけ（Agent 名: **「リンク (Link)」**） | **常時オンデバイス STT → ローカル音韻候補フィルタ → 文頭適正長での Mac System 1 2値判定（`CheckCall`: 既定オンデバイス `@Generable` 1-Bool、`TYPESAFE_API_KEY` 設定時は `Jev.ai` `noul` ハイブリッド＋自動フォールバック）→ 無音確定後に System 2 `AskAgent`** | 「LNX（Links）＝話しかける Agent の固有名を『リンク』と呼び、アプリはそれを束ねたイメージ」「文頭の適切な長さで2値（話しかけているか）判断し、Mac 側の同じ構造に載せる」（mako 裁定 2026-12-12）。「URL のリンク送った」等の雑談誤爆を防ぎつつ、古い iPhone やオフライン現場でも一貫動作する |
 | 現場無線通信 | **Unison QUIC（`:12730`）＋ `CoreBluetooth` BLE（QR ペアリング証明書 `HMAC-SHA256` 認証 + MTU チャンク分割）** | Wi-Fi ルーターが無いスタジオ・ライブハウスでも追加設定なしで安全に繋がる |
 
 ## やってはいけない
@@ -60,3 +61,4 @@ flowchart LR
 ## Status log
 
 - 2026-12-12: `.luau` × spec 付き `club-kdl` Surface エンジン（`crates/lnx-surface`）、実機 L6max 常時双方向 MIDI 同期（`ConsoleHub` + `SurfaceMirror`）、100% `@Generable` 音声/チャット Agent（`FoundationModels` + オンデバイス `Speech`）、および証明書由来 HMAC-SHA256 BLE リレー（`CoreBluetooth`）を実装・検証し Active 昇格（`mem_1ChvHW1ooNUMqGpvidBHGQ`）。
+- 2026-12-12: L6max `MONITOR` / `SUB-OUT` 出力フェーダー追加、および Agent 固有名 **「リンク (Link)」** のハンズフリー呼びかけ待機モード（文頭適正長 System 1 `CheckCall` 2値判定ゲート：オンデバイス `@Generable` Bool 既定 ＋ `Jev.ai` `noul` オプションハイブリッド）を追加。

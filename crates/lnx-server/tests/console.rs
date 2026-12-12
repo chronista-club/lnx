@@ -111,39 +111,74 @@ async fn console_channel_syncs_ui_edits_hardware_midi_and_generable_agent_end_to
         other => panic!("expected SurfaceChanged, got {other:?}"),
     }
 
-    // 4. iPhone が AskAgent ("1トラックのボリューム3dbあげて") を送る
-    //    -> Mac ch_b が AgentPrompt イベントを受信し、@Generable 結果 (+3.0 dB delta) を SubmitAgentPlan で返す
+    // 4. iPhone が CheckCall (文頭 System 1 2値ゲート) -> AskAgent (全文 System 2 プラン生成) を順に送る
     let responder = tokio::spawn(async move {
-        loop {
+        let mut handled_call = false;
+        let mut handled_plan = false;
+        while !(handled_call && handled_plan) {
             let msg = ch_b.recv().await.unwrap();
             let ev: ConsoleWireEvent =
                 serde_json::from_value(msg.payload_as_value().unwrap()).unwrap();
-            if let ConsoleWireEvent::AgentPrompt {
-                request_id, prompt, ..
-            } = ev
-            {
-                assert!(prompt.contains("3db"));
-                let edits = vec![ControlEdit {
-                    control_id: "track.1.volume".into(),
-                    mode: EditMode::Delta,
-                    value: 3.0,
-                }];
-                let _: Value = ch_b
-                    .request(
-                        "SubmitAgentPlan",
-                        &json!({
-                            "request_id": request_id,
-                            "ok": true,
-                            "reply": "Track 1 のボリュームを 3 dB 上げました（0.0 dB → +3.0 dB）",
-                            "edits": edits,
-                        }),
-                    )
-                    .await
-                    .unwrap();
-                break;
+            match ev {
+                ConsoleWireEvent::CheckCallPrompt {
+                    request_id, prefix, ..
+                } => {
+                    let is_link_call = prefix.contains("リンク、1トラ");
+                    let _: Value = ch_b
+                        .request(
+                            "SubmitCallCheck",
+                            &json!({
+                                "request_id": request_id,
+                                "ok": true,
+                                "addressed": is_link_call,
+                                "probability": if is_link_call { 0.96 } else { 0.04 },
+                                "provider": "generable",
+                            }),
+                        )
+                        .await
+                        .unwrap();
+                    handled_call = true;
+                }
+                ConsoleWireEvent::AgentPrompt {
+                    request_id, prompt, ..
+                } => {
+                    assert!(prompt.contains("3db"));
+                    let edits = vec![ControlEdit {
+                        control_id: "track.1.volume".into(),
+                        mode: EditMode::Delta,
+                        value: 3.0,
+                    }];
+                    let _: Value = ch_b
+                        .request(
+                            "SubmitAgentPlan",
+                            &json!({
+                                "request_id": request_id,
+                                "ok": true,
+                                "reply": "Track 1 のボリュームを 3 dB 上げました（0.0 dB → +3.0 dB）",
+                                "edits": edits,
+                            }),
+                        )
+                        .await
+                        .unwrap();
+                    handled_plan = true;
+                }
+                _ => {}
             }
         }
     });
+
+    let call_reply: Value = ch_a
+        .request(
+            "CheckCall",
+            &json!({
+                "prefix": "リンク、1トラックの",
+                "locale": "ja",
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(call_reply["ok"], true);
+    assert_eq!(call_reply["addressed"], true);
 
     let ask_reply: Value = ch_a
         .request(

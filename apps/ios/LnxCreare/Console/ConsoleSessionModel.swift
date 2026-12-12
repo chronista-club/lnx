@@ -329,6 +329,52 @@ final class ConsoleSessionModel {
         }
     }
 
+    var isSpeakingTTS: Bool { synthesizer.isSpeaking }
+
+    /// System 1（2値ゲート）: 文頭断片 `prefix` がエージェント「リンク (Link)」への呼びかけかを Mac サーバ（または BLE / ローカル）で判定
+    func checkWakeCall(prefix: String, language: AppLanguage) async -> LinkCallDecision {
+        let locale = language.rawValue
+        switch transportMode {
+        case .quic:
+            do {
+                let res = try await bridge.checkCall(prefix: prefix, locale: locale)
+                if res.ok {
+                    return LinkCallDecision(
+                        addressed: res.addressed,
+                        probability: res.probability,
+                        provider: res.provider
+                    )
+                }
+            } catch {
+                refreshFallbackTransportAfterQuicDrop()
+            }
+            return await LinkCallGate.judge(prefix: prefix, locale: locale)
+
+        case .ble:
+            #if !os(macOS)
+            let req = BleRpcRequest(
+                requestId: UUID().uuidString,
+                kind: "check_call",
+                gearId: snapshot.gearId,
+                edits: nil,
+                prompt: prefix,
+                locale: locale
+            )
+            if let res = try? await BleConsoleCentralClient.shared.send(req), res.ok {
+                return LinkCallDecision(
+                    addressed: res.addressed ?? false,
+                    probability: res.probability,
+                    provider: res.provider ?? "ble"
+                )
+            }
+            #endif
+            return await LinkCallGate.judge(prefix: prefix, locale: locale)
+
+        case .localPreview:
+            return await LinkCallGate.judge(prefix: prefix, locale: locale)
+        }
+    }
+
     private func runLocalGenerableAndApply(prompt: String, locale: String, language: AppLanguage) async {
         do {
             let (edits, reply) = try await GenerableSurfaceAgent.plan(

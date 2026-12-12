@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import Speech
+import Synchronization
 
 /// Objective-C の `Speech.framework` コールバック（TCC の `com.apple.root.default-qos` 等、任意バックグラウンドキューで発火する）を
 /// `@MainActor` クラスの外側（`nonisolated`）で生成し、Swift 6 の動的 MainActor アサーション（SE-0423 `_swift_task_isCurrentExecutor`）が
@@ -33,23 +34,47 @@ enum SpeechCallbackBridge {
     }
 }
 
-/// `SFSpeechAudioBufferRecognitionRequest.append(_:)` は `AVAudioInputNode` のリアルタイム音声タップから呼ぶ Apple 公式 API だが、
-/// Obj-C ヘッダに `Sendable` 注釈が無いため、`@preconcurrency import Speech`（動的 MainActor trap の原因）を使わずに型安全に包む。
-private final class SpeechAudioBufferSink: @unchecked Sendable {
-    let request: SFSpeechAudioBufferRecognitionRequest
-    nonisolated init(_ request: SFSpeechAudioBufferRecognitionRequest) {
-        self.request = request
+/// `AVAudioEngine` を止めずに `SFSpeechAudioBufferRecognitionRequest` をシームレスにローテーションできるスレッドセーフ Sink。
+private final class SpeechAudioBufferSink: Sendable {
+    private nonisolated(unsafe) var currentRequest: SFSpeechAudioBufferRecognitionRequest?
+    private let lock = Mutex(())
+
+    nonisolated init(_ initial: SFSpeechAudioBufferRecognitionRequest?) {
+        self.currentRequest = initial
     }
+
+    nonisolated func swap(_ next: SFSpeechAudioBufferRecognitionRequest?) -> SFSpeechAudioBufferRecognitionRequest? {
+        lock.withLock { _ in
+            let old = currentRequest
+            currentRequest = next
+            return old
+        }
+    }
+
     nonisolated func append(_ buffer: AVAudioPCMBuffer) {
-        request.append(buffer)
+        lock.withLock { _ in
+            currentRequest?.append(buffer)
+        }
     }
 }
 
-/// オンデバイス優先の音声認識コントローラ（Push-to-Talk / Tap-to-Talk）
+enum LinkStandbyPhase: Equatable, Sendable {
+    case off
+    /// 常時呼びかけ待機中（「リンク、…」を待っている状態）
+    case listeningForWake
+    /// 文頭断片を System 1（2値ゲート）で判定中
+    case checkingWake(prefix: String)
+    /// 「リンク」への呼びかけと確定し、コマンド全文の話し終わりを聞き取り中
+    case capturingCommand(liveCommand: String, provider: String)
+}
+
+/// オンデバイス優先の音声認識コントローラ（Push-to-Talk ＆ ハンズフリー「リンク」呼びかけ待機モード両対応）
 @MainActor
 @Observable
 final class SpeechInputController {
     private(set) var isRecording = false
+    private(set) var isStandbyEnabled = false
+    private(set) var standbyPhase: LinkStandbyPhase = .off
     private(set) var transcript = ""
     private(set) var micLevel: Double = 0
     private(set) var errorMessage: String?
@@ -57,11 +82,32 @@ final class SpeechInputController {
     @ObservationIgnored private var wantsRecording = false
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var engine: AVAudioEngine?
-    @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    @ObservationIgnored private var activeRecognizer: SFSpeechRecognizer?
+    @ObservationIgnored private var bufferSink: SpeechAudioBufferSink?
     @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
+    @ObservationIgnored private var recognitionGeneration: UInt64 = 0
     @ObservationIgnored private var onFinalTranscript: ((String) -> Void)?
 
+    // Standby ("リンク" 呼びかけ待機) 状態管理
+    @ObservationIgnored private var standbyLocale = "ja-JP"
+    @ObservationIgnored private var standbyCheckWake: ((String) async -> LinkCallDecision)?
+    @ObservationIgnored private var standbyOnCommand: ((String) -> Void)?
+    @ObservationIgnored private var standbyShouldSuppress: (() -> Bool)?
+    @ObservationIgnored private var standbySearchOffset = 0
+    @ObservationIgnored private var activeWakeAnchor = 0
+    @ObservationIgnored private var activeWakeProvider = "generable"
+    @ObservationIgnored private var standbyReceivedFinal = false
+    @ObservationIgnored private var pauseJudgeTask: Task<Void, Never>?
+    @ObservationIgnored private var silenceCommitTask: Task<Void, Never>?
+    @ObservationIgnored private var rotationWatchTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionStartedAt: ContinuousClock.Instant = .now
+
+    // MARK: - Manual Push-to-Talk
+
     func toggleRecording(localeIdentifier: String, onComplete: @escaping (String) -> Void) {
+        if isStandbyEnabled {
+            stopStandby()
+        }
         if isRecording || wantsRecording {
             finishAndDeliver()
         } else {
@@ -69,7 +115,7 @@ final class SpeechInputController {
             wantsRecording = true
             onFinalTranscript = onComplete
             startTask = Task { [weak self] in
-                await self?.startRecording(localeIdentifier: localeIdentifier)
+                await self?.startManualRecording(localeIdentifier: localeIdentifier)
             }
         }
     }
@@ -83,8 +129,50 @@ final class SpeechInputController {
         }
     }
 
-    func cancel() {
+    // MARK: - Hands-Free "リンク (Link)" Standby Mode
+
+    func toggleStandby(
+        localeIdentifier: String,
+        shouldSuppress: @escaping () -> Bool,
+        checkWake: @escaping (String) async -> LinkCallDecision,
+        onCommand: @escaping (String) -> Void
+    ) {
+        if isStandbyEnabled {
+            stopStandby()
+        } else {
+            if isRecording || wantsRecording {
+                stopInternal()
+            }
+            guard startTask == nil else { return }
+            isStandbyEnabled = true
+            standbyPhase = .listeningForWake
+            standbyLocale = localeIdentifier
+            standbyShouldSuppress = shouldSuppress
+            standbyCheckWake = checkWake
+            standbyOnCommand = onCommand
+            startTask = Task { [weak self] in
+                await self?.startStandbyEngine(localeIdentifier: localeIdentifier)
+            }
+        }
+    }
+
+    func stopStandby() {
+        isStandbyEnabled = false
+        standbyPhase = .off
+        pauseJudgeTask?.cancel()
+        pauseJudgeTask = nil
+        silenceCommitTask?.cancel()
+        silenceCommitTask = nil
+        rotationWatchTask?.cancel()
+        rotationWatchTask = nil
+        standbyCheckWake = nil
+        standbyOnCommand = nil
+        standbyShouldSuppress = nil
         stopInternal()
+    }
+
+    func cancel() {
+        stopStandby()
         transcript = ""
     }
 
@@ -93,13 +181,16 @@ final class SpeechInputController {
         startTask?.cancel()
         startTask = nil
         onFinalTranscript = nil
+        recognitionGeneration &+= 1
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
         }
         engine = nil
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
+        activeRecognizer = nil
+        let oldReq = bufferSink?.swap(nil)
+        oldReq?.endAudio()
+        bufferSink = nil
         recognitionTask?.cancel()
         recognitionTask = nil
         isRecording = false
@@ -142,37 +233,35 @@ final class SpeechInputController {
     }
 
     private func ingestLevel(_ level: Double) {
-        guard isRecording else { return }
+        guard isRecording || isStandbyEnabled else { return }
         micLevel = micLevel * 0.58 + level * 0.42
     }
 
-    private func startRecording(localeIdentifier: String) async {
-        defer { startTask = nil }
+    // MARK: - Shared Audio Engine Setup
+
+    private func prepareAuthorizedEngine(localeIdentifier: String) async -> (AVAudioEngine, SFSpeechRecognizer, SpeechAudioBufferSink)? {
         errorMessage = nil
         transcript = ""
 
         let micOK = await AVAudioApplication.requestRecordPermission()
-        guard !Task.isCancelled, wantsRecording else { return }
+        guard !Task.isCancelled else { return nil }
         guard micOK else {
-            wantsRecording = false
             errorMessage = "Microphone permission denied."
-            return
+            return nil
         }
 
         let speechOK = await SpeechCallbackBridge.requestSpeechAuth()
-        guard !Task.isCancelled, wantsRecording else { return }
+        guard !Task.isCancelled else { return nil }
         guard speechOK else {
-            wantsRecording = false
             errorMessage = "Speech recognition permission denied."
-            return
+            return nil
         }
 
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier))
             ?? SFSpeechRecognizer()
         else {
-            wantsRecording = false
             errorMessage = "Speech recognizer unavailable for \(localeIdentifier)."
-            return
+            return nil
         }
 
         #if os(iOS)
@@ -181,28 +270,20 @@ final class SpeechInputController {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
-            wantsRecording = false
             errorMessage = error.localizedDescription
-            return
+            return nil
         }
         #endif
-
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
-            req.requiresOnDeviceRecognition = true
-        }
 
         let audioEngine = AVAudioEngine()
         let input = audioEngine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
-            wantsRecording = false
             errorMessage = "Audio input unavailable."
-            return
+            return nil
         }
 
-        let sink = SpeechAudioBufferSink(req)
+        let sink = SpeechAudioBufferSink(nil)
         do {
             try input.installAudioTap(
                 onBus: 0,
@@ -212,23 +293,43 @@ final class SpeechInputController {
             )
             audioEngine.prepare()
             try audioEngine.start()
+            return (audioEngine, recognizer, sink)
         } catch {
             input.removeTap(onBus: 0)
-            wantsRecording = false
             errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func startManualRecording(localeIdentifier: String) async {
+        defer { startTask = nil }
+        guard let (audioEngine, recognizer, sink) = await prepareAuthorizedEngine(localeIdentifier: localeIdentifier),
+              wantsRecording
+        else {
+            wantsRecording = false
             return
         }
 
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            req.requiresOnDeviceRecognition = true
+        }
+        _ = sink.swap(req)
+
         self.engine = audioEngine
-        self.recognitionRequest = req
+        self.activeRecognizer = recognizer
+        self.bufferSink = sink
         self.isRecording = true
+        self.recognitionGeneration &+= 1
+        let gen = self.recognitionGeneration
 
         self.recognitionTask = SpeechCallbackBridge.startRecognitionTask(
             recognizer: recognizer,
             request: req
         ) { [weak self] text, isFinal, errText in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.recognitionGeneration == gen else { return }
                 if let text, !text.isEmpty {
                     self.transcript = text
                 }
@@ -238,6 +339,202 @@ final class SpeechInputController {
                     self.errorMessage = errText
                 }
             }
+        }
+    }
+
+    // MARK: - Continuous Standby Recognition & Prefix Gate Loop
+
+    private func startStandbyEngine(localeIdentifier: String) async {
+        defer { startTask = nil }
+        guard let (audioEngine, recognizer, sink) = await prepareAuthorizedEngine(localeIdentifier: localeIdentifier),
+              isStandbyEnabled
+        else {
+            stopStandby()
+            return
+        }
+
+        self.engine = audioEngine
+        self.activeRecognizer = recognizer
+        self.bufferSink = sink
+        rotateStandbySession()
+
+        rotationWatchTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard let self, self.isStandbyEnabled else { return }
+                // SFSpeechRecognizer の約1分上限に達する前に、待機中の静かなタイミングでストリームを張り替える
+                if case .listeningForWake = self.standbyPhase,
+                   self.sessionStartedAt.duration(to: .now) > .seconds(42)
+                {
+                    self.rotateStandbySession()
+                }
+            }
+        }
+    }
+
+    private func rotateStandbySession() {
+        guard isStandbyEnabled,
+              let recognizer = activeRecognizer,
+              let sink = bufferSink
+        else { return }
+
+        pauseJudgeTask?.cancel()
+        pauseJudgeTask = nil
+        silenceCommitTask?.cancel()
+        silenceCommitTask = nil
+
+        recognitionGeneration &+= 1
+        let gen = recognitionGeneration
+        transcript = ""
+        standbySearchOffset = 0
+        standbyReceivedFinal = false
+        standbyPhase = .listeningForWake
+        sessionStartedAt = .now
+
+        let nextReq = SFSpeechAudioBufferRecognitionRequest()
+        nextReq.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            nextReq.requiresOnDeviceRecognition = true
+        }
+        let prevReq = sink.swap(nextReq)
+        prevReq?.endAudio()
+        recognitionTask?.cancel()
+
+        recognitionTask = SpeechCallbackBridge.startRecognitionTask(
+            recognizer: recognizer,
+            request: nextReq
+        ) { [weak self] text, isFinal, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isStandbyEnabled, self.recognitionGeneration == gen else { return }
+                self.handleStandbyUpdate(text: text, isFinal: isFinal, generation: gen)
+            }
+        }
+    }
+
+    private func handleStandbyUpdate(text: String?, isFinal: Bool, generation gen: UInt64) {
+        if let text, !text.isEmpty {
+            transcript = text
+        }
+        let currentText = transcript
+
+        // TTS 読み上げ中やコマンド実行中は自分の声を拾わないよう読み飛ばす
+        if standbyShouldSuppress?() == true {
+            standbySearchOffset = Array(currentText).count
+            return
+        }
+
+        switch standbyPhase {
+        case .off:
+            return
+
+        case .listeningForWake:
+            evaluateWakeCandidate(in: currentText, isPausedOrFinal: isFinal, generation: gen)
+            if isFinal, case .listeningForWake = standbyPhase {
+                rotateStandbySession()
+            }
+
+        case .checkingWake:
+            // System 1 の応答待ち中も transcript と isFinal を記録しておく
+            if isFinal {
+                standbyReceivedFinal = true
+            }
+
+        case .capturingCommand(_, let provider):
+            let cmd = LinkPrefixAnalyzer.extractCommand(from: currentText, anchorCharOffset: activeWakeAnchor)
+            standbyPhase = .capturingCommand(liveCommand: cmd, provider: provider)
+            if isFinal {
+                commitCapturedStandbyCommand()
+            } else {
+                armSilenceCommitTimer(hasCommandBody: !cmd.isEmpty, generation: gen)
+            }
+        }
+    }
+
+    private func evaluateWakeCandidate(in text: String, isPausedOrFinal: Bool, generation gen: UInt64) {
+        pauseJudgeTask?.cancel()
+        pauseJudgeTask = nil
+
+        switch LinkPrefixAnalyzer.evaluate(
+            transcript: text,
+            searchFromCharOffset: standbySearchOffset,
+            isPausedOrFinal: isPausedOrFinal
+        ) {
+        case .noCandidate:
+            let count = Array(text).count
+            if count - standbySearchOffset > 80 {
+                standbySearchOffset = max(0, count - 12)
+            }
+
+        case .waitingForMoreContext:
+            // 「リンク」と呼びかけたあとに一息置いた場合も 0.65秒後に System 1 判定へ進める
+            pauseJudgeTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(650))
+                guard let self,
+                      !Task.isCancelled,
+                      self.isStandbyEnabled,
+                      self.recognitionGeneration == gen,
+                      case .listeningForWake = self.standbyPhase
+                else { return }
+                self.evaluateWakeCandidate(in: self.transcript, isPausedOrFinal: true, generation: gen)
+            }
+
+        case .readyToJudge(let anchor, let prefixWindow):
+            guard let checkWake = standbyCheckWake else { return }
+            activeWakeAnchor = anchor
+            standbyPhase = .checkingWake(prefix: prefixWindow)
+
+            Task { @MainActor [weak self] in
+                let decision = await checkWake(prefixWindow)
+                guard let self,
+                      self.isStandbyEnabled,
+                      self.recognitionGeneration == gen,
+                      case .checkingWake = self.standbyPhase
+                else { return }
+
+                if decision.addressed {
+                    self.activeWakeProvider = decision.provider
+                    let cmd = LinkPrefixAnalyzer.extractCommand(
+                        from: self.transcript,
+                        anchorCharOffset: anchor
+                    )
+                    self.standbyPhase = .capturingCommand(liveCommand: cmd, provider: decision.provider)
+                    if self.standbyReceivedFinal && !cmd.isEmpty {
+                        self.commitCapturedStandbyCommand()
+                    } else {
+                        self.armSilenceCommitTimer(hasCommandBody: !cmd.isEmpty, generation: gen)
+                    }
+                } else {
+                    // URL の「リンク」等だった場合はこの出現箇所を読み飛ばして待機に戻る
+                    self.standbySearchOffset = max(self.standbySearchOffset, anchor + 2)
+                    self.standbyPhase = .listeningForWake
+                }
+            }
+        }
+    }
+
+    private func armSilenceCommitTimer(hasCommandBody: Bool, generation gen: UInt64) {
+        silenceCommitTask?.cancel()
+        let waitMs = hasCommandBody ? 1150 : 3200
+        silenceCommitTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(waitMs))
+            guard let self,
+                  !Task.isCancelled,
+                  self.isStandbyEnabled,
+                  self.recognitionGeneration == gen,
+                  case .capturingCommand = self.standbyPhase
+            else { return }
+            self.commitCapturedStandbyCommand()
+        }
+    }
+
+    private func commitCapturedStandbyCommand() {
+        silenceCommitTask?.cancel()
+        silenceCommitTask = nil
+        let cmd = LinkPrefixAnalyzer.extractCommand(from: transcript, anchorCharOffset: activeWakeAnchor)
+        let deliver = standbyOnCommand
+        rotateStandbySession()
+        if !cmd.isEmpty {
+            deliver?(cmd)
         }
     }
 }
