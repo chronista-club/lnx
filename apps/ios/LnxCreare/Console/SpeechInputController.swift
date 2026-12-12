@@ -1,7 +1,49 @@
-@preconcurrency import AVFoundation
+import AVFoundation
 import Foundation
 import Observation
-@preconcurrency import Speech
+import Speech
+
+/// Objective-C の `Speech.framework` コールバック（TCC の `com.apple.root.default-qos` 等、任意バックグラウンドキューで発火する）を
+/// `@MainActor` クラスの外側（`nonisolated`）で生成し、Swift 6 の動的 MainActor アサーション（SE-0423 `_swift_task_isCurrentExecutor`）が
+/// バックグラウンドスレッドで trap するのを根治するブリッジ。
+enum SpeechCallbackBridge {
+    nonisolated static func requestSpeechAuth(
+        using requester: @Sendable (@escaping @Sendable (SFSpeechRecognizerAuthorizationStatus) -> Void) -> Void = { handler in
+            SFSpeechRecognizer.requestAuthorization(handler)
+        }
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            requester { status in
+                continuation.resume(returning: status == .authorized)
+            }
+        }
+    }
+
+    nonisolated static func startRecognitionTask(
+        recognizer: SFSpeechRecognizer,
+        request: SFSpeechAudioBufferRecognitionRequest,
+        onUpdate: @escaping @Sendable (String?, Bool, String?) -> Void
+    ) -> SFSpeechRecognitionTask {
+        recognizer.recognitionTask(with: request) { result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let errText = error?.localizedDescription
+            onUpdate(text, isFinal, errText)
+        }
+    }
+}
+
+/// `SFSpeechAudioBufferRecognitionRequest.append(_:)` は `AVAudioInputNode` のリアルタイム音声タップから呼ぶ Apple 公式 API だが、
+/// Obj-C ヘッダに `Sendable` 注釈が無いため、`@preconcurrency import Speech`（動的 MainActor trap の原因）を使わずに型安全に包む。
+private final class SpeechAudioBufferSink: @unchecked Sendable {
+    let request: SFSpeechAudioBufferRecognitionRequest
+    nonisolated init(_ request: SFSpeechAudioBufferRecognitionRequest) {
+        self.request = request
+    }
+    nonisolated func append(_ buffer: AVAudioPCMBuffer) {
+        request.append(buffer)
+    }
+}
 
 /// オンデバイス優先の音声認識コントローラ（Push-to-Talk / Tap-to-Talk）
 @MainActor
@@ -12,17 +54,21 @@ final class SpeechInputController {
     private(set) var micLevel: Double = 0
     private(set) var errorMessage: String?
 
+    @ObservationIgnored private var wantsRecording = false
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
     @ObservationIgnored private var onFinalTranscript: ((String) -> Void)?
 
     func toggleRecording(localeIdentifier: String, onComplete: @escaping (String) -> Void) {
-        if isRecording {
+        if isRecording || wantsRecording {
             finishAndDeliver()
         } else {
+            guard startTask == nil else { return }
+            wantsRecording = true
             onFinalTranscript = onComplete
-            Task { [weak self] in
+            startTask = Task { [weak self] in
                 await self?.startRecording(localeIdentifier: localeIdentifier)
             }
         }
@@ -43,6 +89,9 @@ final class SpeechInputController {
     }
 
     private func stopInternal() {
+        wantsRecording = false
+        startTask?.cancel()
+        startTask = nil
         onFinalTranscript = nil
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
@@ -60,16 +109,8 @@ final class SpeechInputController {
         #endif
     }
 
-    private func requestSpeechAuth() async -> Bool {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
-            }
-        }
-    }
-
     nonisolated private static func makeTapProvider(
-        request: SFSpeechAudioBufferRecognitionRequest,
+        sink: SpeechAudioBufferSink,
         format: AVAudioFormat,
         controller: SpeechInputController
     ) -> @Sendable (AVReadOnlyAudioPCMBuffer, AVAudioTime) -> Void {
@@ -93,7 +134,7 @@ final class SpeechInputController {
                     }
                 }
             }
-            request.append(pcm)
+            sink.append(pcm)
             Task { @MainActor [weak controller] in
                 controller?.ingestLevel(level)
             }
@@ -106,16 +147,22 @@ final class SpeechInputController {
     }
 
     private func startRecording(localeIdentifier: String) async {
+        defer { startTask = nil }
         errorMessage = nil
         transcript = ""
 
         let micOK = await AVAudioApplication.requestRecordPermission()
+        guard !Task.isCancelled, wantsRecording else { return }
         guard micOK else {
+            wantsRecording = false
             errorMessage = "Microphone permission denied."
             return
         }
-        let speechOK = await requestSpeechAuth()
+
+        let speechOK = await SpeechCallbackBridge.requestSpeechAuth()
+        guard !Task.isCancelled, wantsRecording else { return }
         guard speechOK else {
+            wantsRecording = false
             errorMessage = "Speech recognition permission denied."
             return
         }
@@ -123,6 +170,7 @@ final class SpeechInputController {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier))
             ?? SFSpeechRecognizer()
         else {
+            wantsRecording = false
             errorMessage = "Speech recognizer unavailable for \(localeIdentifier)."
             return
         }
@@ -133,6 +181,7 @@ final class SpeechInputController {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
+            wantsRecording = false
             errorMessage = error.localizedDescription
             return
         }
@@ -148,21 +197,24 @@ final class SpeechInputController {
         let input = audioEngine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
+            wantsRecording = false
             errorMessage = "Audio input unavailable."
             return
         }
 
+        let sink = SpeechAudioBufferSink(req)
         do {
             try input.installAudioTap(
                 onBus: 0,
                 bufferSize: 1024,
                 format: format,
-                tapProvider: Self.makeTapProvider(request: req, format: format, controller: self)
+                tapProvider: Self.makeTapProvider(sink: sink, format: format, controller: self)
             )
             audioEngine.prepare()
             try audioEngine.start()
         } catch {
             input.removeTap(onBus: 0)
+            wantsRecording = false
             errorMessage = error.localizedDescription
             return
         }
@@ -171,10 +223,10 @@ final class SpeechInputController {
         self.recognitionRequest = req
         self.isRecording = true
 
-        self.recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let errText = error?.localizedDescription
+        self.recognitionTask = SpeechCallbackBridge.startRecognitionTask(
+            recognizer: recognizer,
+            request: req
+        ) { [weak self] text, isFinal, errText in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if let text, !text.isEmpty {
