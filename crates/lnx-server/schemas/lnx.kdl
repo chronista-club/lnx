@@ -88,6 +88,30 @@ protocol "lnx" version="0.1.0" {
             }
         }
 
+        request "CheckCall" description="System 1 binary gate: judge whether a spoken prefix is addressing Link (the Lnx agent) vs studio chatter." {
+            field "prefix" type="string" required=#true
+            field "locale" type="string"
+            returns "CheckCallReply" {
+                field "ok" type="bool" required=#true
+                field "addressed" type="bool" required=#true
+                field "probability" type="float"
+                field "provider" type="string" required=#true
+                field "error" type="string"
+            }
+        }
+
+        request "SubmitCallCheck" description="Deliver System 1 binary call-gate decision from Mac Lnx Create back to ConsoleHub." {
+            field "request_id" type="string" required=#true
+            field "ok" type="bool" required=#true
+            field "addressed" type="bool" required=#true
+            field "probability" type="float"
+            field "provider" type="string" required=#true
+            field "error" type="string"
+            returns "CallCheckAck" {
+                field "ok" type="bool" required=#true
+            }
+        }
+
         event "ConsoleEvent" {
             field "kind" type="string" required=#true
             field "payload" type="json" required=#true

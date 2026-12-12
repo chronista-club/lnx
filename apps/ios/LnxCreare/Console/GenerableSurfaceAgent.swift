@@ -27,7 +27,7 @@ struct GenerableSurfacePlan: Equatable, Sendable {
 enum SurfacePlanSanitizer {
     static func instructions(for snapshot: ConsoleSnapshot, locale: String) -> String {
         var lines: [String] = []
-        lines.append("You are the on-device mixer engineer assistant for lnx (\(snapshot.spec.title)).")
+        lines.append("You are 'リンク' (Link), the on-device mixer engineer agent for lnx (\(snapshot.spec.title)).")
         lines.append("Translate the musician's natural voice or text request into exact control edits using ONLY the control_ids listed below.")
         lines.append("Rules:")
         lines.append("- Never output raw MIDI CC numbers (0..127); always use the control's semantic unit (e.g. dB, 1/0 for toggle, 1..8 for scene).")

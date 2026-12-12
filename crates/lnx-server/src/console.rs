@@ -44,6 +44,11 @@ pub enum ConsoleWireEvent {
         locale: String,
         snapshot: ConsoleSnapshot,
     },
+    CheckCallPrompt {
+        request_id: String,
+        prefix: String,
+        locale: String,
+    },
 }
 
 struct GearConsoleSlot {
@@ -56,6 +61,14 @@ struct SubmittedAgentPlan {
     ok: bool,
     reply: String,
     edits: Vec<ControlEdit>,
+    error: Option<String>,
+}
+
+struct SubmittedCallCheck {
+    ok: bool,
+    addressed: bool,
+    probability: Option<f64>,
+    provider: String,
     error: Option<String>,
 }
 
@@ -72,6 +85,7 @@ pub struct ConsoleHub {
     events_tx: broadcast::Sender<ConsoleWireEvent>,
     agent_tx: Mutex<Option<(u64, mpsc::UnboundedSender<ConsoleWireEvent>)>>,
     pending_requests: Mutex<BTreeMap<String, oneshot::Sender<SubmittedAgentPlan>>>,
+    pending_call_checks: Mutex<BTreeMap<String, oneshot::Sender<SubmittedCallCheck>>>,
     next_conn_id: AtomicU64,
 }
 
@@ -121,6 +135,7 @@ impl ConsoleHub {
             events_tx,
             agent_tx: Mutex::new(None),
             pending_requests: Mutex::new(BTreeMap::new()),
+            pending_call_checks: Mutex::new(BTreeMap::new()),
             next_conn_id: AtomicU64::new(1),
         }))
     }
@@ -623,6 +638,126 @@ async fn handle_request(
                         "summary": "",
                         "error": "agent_timeout",
                         "snapshot": hub.snapshot(&gear_id).ok(),
+                    })
+                }
+            }
+        }
+        "SubmitCallCheck" => {
+            let request_id = payload
+                .get("request_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let ok = payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let addressed = payload
+                .get("addressed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let probability = payload.get("probability").and_then(|v| v.as_f64());
+            let provider = payload
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("generable")
+                .to_string();
+            let error = payload
+                .get("error")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+
+            let tx = hub
+                .pending_call_checks
+                .lock()
+                .expect("pending_call_checks poisoned")
+                .remove(&request_id);
+            if let Some(tx) = tx {
+                let _ = tx.send(SubmittedCallCheck {
+                    ok,
+                    addressed,
+                    probability,
+                    provider,
+                    error,
+                });
+                json!({ "ok": true })
+            } else {
+                json!({ "ok": false })
+            }
+        }
+        "CheckCall" => {
+            let prefix = payload
+                .get("prefix")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let locale = payload
+                .get("locale")
+                .and_then(|v| v.as_str())
+                .unwrap_or("ja")
+                .to_string();
+
+            let agent_sender = hub
+                .agent_tx
+                .lock()
+                .expect("agent_tx poisoned")
+                .as_ref()
+                .map(|(_, tx)| tx.clone());
+            let Some(agent_sender) = agent_sender else {
+                return json!({
+                    "ok": false,
+                    "addressed": false,
+                    "probability": Value::Null,
+                    "provider": "unavailable",
+                    "error": "agent_unavailable",
+                });
+            };
+
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let (tx, rx) = oneshot::channel();
+            hub.pending_call_checks
+                .lock()
+                .expect("pending_call_checks poisoned")
+                .insert(request_id.clone(), tx);
+
+            if agent_sender
+                .send(ConsoleWireEvent::CheckCallPrompt {
+                    request_id: request_id.clone(),
+                    prefix,
+                    locale,
+                })
+                .is_err()
+            {
+                hub.pending_call_checks
+                    .lock()
+                    .expect("pending_call_checks poisoned")
+                    .remove(&request_id);
+                return json!({
+                    "ok": false,
+                    "addressed": false,
+                    "probability": Value::Null,
+                    "provider": "unavailable",
+                    "error": "agent_unavailable",
+                });
+            }
+
+            match tokio::time::timeout(Duration::from_secs(4), rx).await {
+                Ok(Ok(res)) => json!({
+                    "ok": res.ok,
+                    "addressed": res.addressed,
+                    "probability": res.probability,
+                    "provider": res.provider,
+                    "error": res.error,
+                }),
+                _ => {
+                    hub.pending_call_checks
+                        .lock()
+                        .expect("pending_call_checks poisoned")
+                        .remove(&request_id);
+                    json!({
+                        "ok": false,
+                        "addressed": false,
+                        "probability": Value::Null,
+                        "provider": "timeout",
+                        "error": "agent_timeout",
                     })
                 }
             }

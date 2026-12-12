@@ -13,7 +13,7 @@ enum BleConsoleUUIDs {
 
 struct BleRpcRequest: Codable, Sendable {
     var requestId: String
-    var kind: String // "get_surface" | "apply_edits" | "ask_agent"
+    var kind: String // "get_surface" | "apply_edits" | "ask_agent" | "check_call"
     var gearId: String
     var edits: [ControlEdit]?
     var prompt: String?
@@ -24,6 +24,9 @@ struct BleRpcMessage: Codable, Sendable {
     var kind: String // "response" | "surface_changed"
     var requestId: String?
     var ok: Bool
+    var addressed: Bool?
+    var probability: Double?
+    var provider: String?
     var reply: String?
     var summary: String?
     var error: String?
@@ -136,6 +139,30 @@ actor UnisonConsoleBridge {
     }
 
     func submitAgentPlan(_ req: SubmitAgentPlanRequest) async throws {
+        guard let channel else { throw URLError(.notConnectedToInternet) }
+        do {
+            _ = try await withTimeout(seconds: 3) {
+                try await channel.request(req)
+            }
+        } catch {
+            await disconnect()
+            throw error
+        }
+    }
+
+    func checkCall(prefix: String, locale: String) async throws -> CheckCallResponse {
+        guard let channel else { throw URLError(.notConnectedToInternet) }
+        do {
+            return try await withTimeout(seconds: 4) {
+                try await channel.request(CheckCallRequest(prefix: prefix, locale: locale))
+            }
+        } catch {
+            await disconnect()
+            throw error
+        }
+    }
+
+    func submitCallCheck(_ req: SubmitCallCheckRequest) async throws {
         guard let channel else { throw URLError(.notConnectedToInternet) }
         do {
             _ = try await withTimeout(seconds: 3) {
@@ -298,6 +325,22 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
                     )
                 )
             }
+        case "check_call_prompt":
+            guard let requestId = envelope.payload.requestId,
+                  let prefix = envelope.payload.prefix
+            else { return }
+            let locale = envelope.payload.locale ?? "ja"
+            let decision = await LinkCallGate.judge(prefix: prefix, locale: locale)
+            try? await bridge.submitCallCheck(
+                SubmitCallCheckRequest(
+                    requestId: requestId,
+                    ok: true,
+                    addressed: decision.addressed,
+                    probability: decision.probability,
+                    provider: decision.provider,
+                    error: nil
+                )
+            )
         default:
             break
         }
@@ -469,6 +512,23 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
                     summary: res.summary,
                     error: res.error,
                     snapshot: res.snapshot
+                )
+            case "check_call":
+                let decision = await LinkCallGate.judge(
+                    prefix: rpc.prompt ?? "",
+                    locale: rpc.locale ?? "ja"
+                )
+                return BleRpcMessage(
+                    kind: "response",
+                    requestId: rpc.requestId,
+                    ok: true,
+                    addressed: decision.addressed,
+                    probability: decision.probability,
+                    provider: decision.provider,
+                    reply: nil,
+                    summary: nil,
+                    error: nil,
+                    snapshot: nil
                 )
             default:
                 return BleRpcMessage(
