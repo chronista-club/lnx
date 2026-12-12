@@ -67,7 +67,9 @@ surface "l6max" title="ZOOM LiveTrak L6max" midi-channel=1 {
         control "track.6.efx" kind="knob" section="sends" label="EFX" unit="dB" min=-60.0 max=10.0 step=0.5 default=-90.0 cc=89 taper="l6_audio"
     }
     master label="Master & Scene" {
-        control "master.volume" kind="fader" section="faders" label="Master" unit="dB" min=-60.0 max=10.0 step=0.5 default=0.0 cc=14 taper="l6_audio"
+        control "master.volume" kind="fader" section="faders" label="MASTER" unit="dB" min=-60.0 max=10.0 step=0.5 default=0.0 cc=14 taper="l6_audio" accent="#F43F5E"
+        control "monitor.volume" kind="fader" section="faders" label="MONITOR" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=15 taper="l6_audio" accent="#06B6D4"
+        control "sub_out.volume" kind="fader" section="faders" label="SUB-OUT" unit="dB" min=-60.0 max=10.0 step=0.5 default=-6.0 cc=16 taper="l6_audio" accent="#10B981"
         control "scene" kind="selector" section="scenes" label="Scene" min=1.0 max=8.0 step=1.0 default=1.0 program-change=#true
         control "pad.1" kind="trigger" section="scenes" label="Pad 1" min=0.0 max=1.0 step=1.0 default=0.0 note=60
         control "pad.2" kind="trigger" section="scenes" label="Pad 2" min=0.0 max=1.0 step=1.0 default=0.0 note=61

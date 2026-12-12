@@ -194,14 +194,20 @@ struct ConsoleSurfaceTests {
         let model = ConsoleSessionModel()
         #expect(model.transportMode == .localPreview)
         #expect(model.snapshot.spec.strips.count == 6)
-        #expect(model.snapshot.spec.allControls.count == 6 * 9 + 6)
+        #expect(model.snapshot.spec.allControls.count == 6 * 9 + 8)
+        #expect(model.snapshot.spec.control(id: "monitor.volume")?.label == "MONITOR")
+        #expect(model.snapshot.spec.control(id: "sub_out.volume")?.label == "SUB-OUT")
 
         await model.sendEdits([
             ControlEdit(controlId: "track.1.volume", mode: .delta, value: 3.0),
+            ControlEdit(controlId: "monitor.volume", mode: .delta, value: 3.0),
+            ControlEdit(controlId: "sub_out.volume", mode: .set, value: 0.0),
             ControlEdit(controlId: "track.2.mute", mode: .set, value: 1.0),
         ], source: "test")
 
         #expect(model.snapshot.values["track.1.volume"] == -3.0)
+        #expect(model.snapshot.values["monitor.volume"] == -3.0)
+        #expect(model.snapshot.values["sub_out.volume"] == 0.0)
         #expect(model.snapshot.values["track.2.mute"] == 1.0)
         #expect(model.lastSummary?.contains("-3.0 dB") == true)
 

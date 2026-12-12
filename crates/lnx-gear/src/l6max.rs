@@ -81,6 +81,18 @@ pub enum L6maxAction {
     SetMasterVolumeDb {
         db: f32,
     },
+    AdjustMonitorVolumeDb {
+        delta_db: f32,
+    },
+    SetMonitorVolumeDb {
+        db: f32,
+    },
+    AdjustSubOutVolumeDb {
+        delta_db: f32,
+    },
+    SetSubOutVolumeDb {
+        db: f32,
+    },
     RecallScene {
         scene: u8,
     },
@@ -113,6 +125,10 @@ pub struct L6maxSnapshot {
     pub tracks: Vec<TrackStrip>,
     pub master_volume_db: f32,
     pub master_volume_cc: u8,
+    pub monitor_volume_db: f32,
+    pub monitor_volume_cc: u8,
+    pub sub_out_volume_db: f32,
+    pub sub_out_volume_cc: u8,
     pub scene: u8,
 }
 
@@ -136,6 +152,8 @@ pub struct L6maxCcMap {
     pub track_aux2: [u8; TRACK_COUNT],
     pub track_efx: [u8; TRACK_COUNT],
     pub master_volume: u8,
+    pub monitor_volume: u8,
+    pub sub_out_volume: u8,
     pub pad_notes: [u8; 4],
 }
 
@@ -153,6 +171,8 @@ impl Default for L6maxCcMap {
             track_aux2: [76, 77, 78, 79, 80, 81],
             track_efx: [84, 85, 86, 87, 88, 89],
             master_volume: 14,
+            monitor_volume: 15,
+            sub_out_volume: 16,
             pad_notes: [60, 61, 62, 63],
         }
     }
@@ -301,6 +321,10 @@ impl L6maxMixer {
                 tracks,
                 master_volume_db: 0.0,
                 master_volume_cc: UNITY_CC,
+                monitor_volume_db: init_db,
+                monitor_volume_cc: init_cc,
+                sub_out_volume_db: init_db,
+                sub_out_volume_cc: init_cc,
                 scene: 1,
             },
         }
@@ -504,6 +528,56 @@ impl L6maxMixer {
                     midi_frames: frames,
                 })
             }
+            L6maxAction::AdjustMonitorVolumeDb { delta_db } => {
+                if !delta_db.is_finite() {
+                    return Err("delta_db が有限値ではありません".into());
+                }
+                let base = self.snapshot.monitor_volume_db.max(MIN_FINITE_DB);
+                self.apply(&L6maxAction::SetMonitorVolumeDb {
+                    db: base + delta_db,
+                })
+            }
+            L6maxAction::SetMonitorVolumeDb { db } => {
+                let prev_db = self.snapshot.monitor_volume_db;
+                let prev_cc = self.snapshot.monitor_volume_cc;
+                let next_cc = db_to_cc(db);
+                let next_db = cc_to_db(next_cc);
+                self.snapshot.monitor_volume_cc = next_cc;
+                self.snapshot.monitor_volume_db = next_db;
+                let frames = ramp_ccs(prev_cc, next_cc, RAMP_MAX_STEPS)
+                    .into_iter()
+                    .map(|val| vec![status, self.map.monitor_volume, val])
+                    .collect();
+                Ok(AppliedChange {
+                    summary: format!("MONITOR Volume: {} → {}", fmt_db(prev_db), fmt_db(next_db)),
+                    midi_frames: frames,
+                })
+            }
+            L6maxAction::AdjustSubOutVolumeDb { delta_db } => {
+                if !delta_db.is_finite() {
+                    return Err("delta_db が有限値ではありません".into());
+                }
+                let base = self.snapshot.sub_out_volume_db.max(MIN_FINITE_DB);
+                self.apply(&L6maxAction::SetSubOutVolumeDb {
+                    db: base + delta_db,
+                })
+            }
+            L6maxAction::SetSubOutVolumeDb { db } => {
+                let prev_db = self.snapshot.sub_out_volume_db;
+                let prev_cc = self.snapshot.sub_out_volume_cc;
+                let next_cc = db_to_cc(db);
+                let next_db = cc_to_db(next_cc);
+                self.snapshot.sub_out_volume_cc = next_cc;
+                self.snapshot.sub_out_volume_db = next_db;
+                let frames = ramp_ccs(prev_cc, next_cc, RAMP_MAX_STEPS)
+                    .into_iter()
+                    .map(|val| vec![status, self.map.sub_out_volume, val])
+                    .collect();
+                Ok(AppliedChange {
+                    summary: format!("SUB-OUT Volume: {} → {}", fmt_db(prev_db), fmt_db(next_db)),
+                    midi_frames: frames,
+                })
+            }
             L6maxAction::RecallScene { scene } => {
                 if !(1..=8).contains(&scene) {
                     return Err(format!("Scene {scene} は範囲外です（1..=8）"));
@@ -608,6 +682,16 @@ impl L6maxMixer {
         if cc == self.map.master_volume {
             self.snapshot.master_volume_cc = val;
             self.snapshot.master_volume_db = cc_to_db(val);
+            return true;
+        }
+        if cc == self.map.monitor_volume {
+            self.snapshot.monitor_volume_cc = val;
+            self.snapshot.monitor_volume_db = cc_to_db(val);
+            return true;
+        }
+        if cc == self.map.sub_out_volume {
+            self.snapshot.sub_out_volume_cc = val;
+            self.snapshot.sub_out_volume_db = cc_to_db(val);
             return true;
         }
         for idx in 0..TRACK_COUNT {
