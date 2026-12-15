@@ -177,8 +177,10 @@ async fn main() -> Result<()> {
         broker.gears.get_mut(*profile_id).expect("registered").name = (*gear_name).into();
     }
     let gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
-    let gear_service = GearService::start(gear_runtime).await?;
+    let gear_service =
+        GearService::start_with_console(gear_runtime, Some(Arc::clone(&console_hub))).await?;
     let endpoint_bytes = serde_json::to_vec_pretty(&gear_service.endpoint)?;
+    let endpoint_path = state_dir.join("endpoint.json");
     atomic_write(&state_dir, "endpoint.json", &endpoint_bytes)?;
     // 既定 state_dir 稼働時は macOS App Group コンテナにも endpoint.json をミラーし、
     // App Sandbox 内の他アプリ（Ladyland / DarkNight 等）からも見つけられるようにする
@@ -194,6 +196,32 @@ async fn main() -> Result<()> {
         && sandboxed
     {
         warn!("App Group への endpoint.json 書き出し失敗: {e}");
+    }
+    // Vantage Point R-Peek Plugin マニフェスト（lnx.kdl）を書き出す（Sandbox 共存対応）
+    if let Ok(manifest_kdl) = lnx_vp_plugin::PluginManifest::lnx_default(endpoint_path).to_kdl() {
+        let home_dir = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| state_dir.clone());
+        let xdg_dir = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let vp_profile = std::env::var("VP_PROFILE").ok();
+        for manifest_path in lnx_vp_plugin::manifest_output_paths(
+            &home_dir,
+            xdg_dir.as_deref(),
+            vp_profile.as_deref(),
+            &state_dir,
+            sandboxed,
+            cli.state_dir.is_none(),
+        ) {
+            if let Some(parent) = manifest_path.parent()
+                && let Some(file_name) = manifest_path.file_name().and_then(|n| n.to_str())
+                && let Err(e) = atomic_write_shared(parent, file_name, manifest_kdl.as_bytes())
+            {
+                warn!(
+                    "VP R-Peek マニフェスト ({}) の書き出し失敗: {e}",
+                    manifest_path.display()
+                );
+            }
+        }
     }
     info!(
         "Gear Hub（loopback）: 127.0.0.1:{} / [::1]:{}",

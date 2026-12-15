@@ -497,6 +497,33 @@ impl Runtime {
         }
         self.commit(candidate, self.saved.clone())
     }
+    /// `vp-rpeek` 等の UI チャネルから、`gear` セッションを奪わずに `client_id` の使用意思（assignment）だけを切り替える。
+    /// `client_id` の実 `gear` セッション（`vp-daemon` 等）が既に繋がっていれば即 `Active` になり、
+    /// 未接続なら `Waiting` で待機して後から `vp-daemon` が `Hello` した瞬間に `AlreadyConnected` なく自動有効化される。
+    pub fn set_enabled_for_client(
+        &mut self,
+        client_id: &str,
+        request: &SetEnabled,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !client_id.is_empty()
+                && client_id.len() <= 128
+                && !client_id.chars().any(char::is_control),
+            "invalid client id"
+        );
+        let mut candidate = self.broker.clone();
+        if request.enabled {
+            candidate.enable_for_client(
+                &request.gear_id,
+                client_id,
+                request.expected_revision,
+                request.takeover,
+            )?;
+        } else {
+            candidate.disable_for_client(&request.gear_id, client_id, request.expected_revision)?;
+        }
+        self.commit(candidate, self.saved.clone())
+    }
     fn commit(&mut self, candidate: Broker, mut saved: SavedSettings) -> anyhow::Result<()> {
         for (id, d) in &candidate.gears {
             saved.gears.insert(

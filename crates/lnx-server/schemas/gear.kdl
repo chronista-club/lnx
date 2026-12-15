@@ -60,4 +60,30 @@ protocol "lnx-gear" version="1.0.0" {
         }
         event "Event" { field "kind" type="string" required=#true; }
     }
+    channel "vp-rpeek" from="client" lifetime="persistent" {
+        request "Hello" {
+            field "protocol_version" type="int" required=#true
+            field "client_id" type="string" required=#true
+            field "display_name" type="string" required=#true
+            field "auth_token" type="string" required=#true
+            returns "RpeekReply" { field "pane" type="json"; field "error" type="json"; }
+        }
+        request "GetPane" {
+            returns "RpeekReply" { field "pane" type="json"; field "error" type="json"; }
+        }
+        request "DispatchAction" {
+            field "action_id" type="string" required=#true
+            field "value" type="json" required=#true
+            returns "DispatchActionReply" {
+                field "ok" type="bool" required=#true
+                field "notice" type="string"
+                field "error" type="string"
+                field "pane" type="json"
+            }
+        }
+        event "PaneChanged" {
+            field "pane" type="json" required=#true
+            field "summary" type="string"
+        }
+    }
 }

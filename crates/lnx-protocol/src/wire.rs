@@ -209,7 +209,7 @@ pub struct Snapshot {
     pub service: ServiceInfo,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtocolError {
     pub code: String,
     pub message: String,

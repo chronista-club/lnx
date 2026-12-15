@@ -12,3 +12,4 @@ pub mod runtime;
 pub mod service;
 pub mod settings;
 pub mod trace;
+pub mod vp_rpeek;

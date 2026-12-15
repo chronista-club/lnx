@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 lnx-protocol = { path = "../lnx-protocol" }
+lnx-vp-plugin = { path = "../lnx-vp-plugin" }
 club-unison = "2.5"
 serde = { workspace = true }
 serde_json = { workspace = true }
