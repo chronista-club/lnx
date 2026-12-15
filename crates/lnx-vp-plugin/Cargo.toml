@@ -1,0 +1,16 @@
+[package]
+name = "lnx-vp-plugin"
+description = "Vantage Point 汎用 R-Peek Plugin (vp-rpeek v1) スキーマと Lnx Pane 投影・アクション解釈の純粋計算"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+lnx-protocol = { path = "../lnx-protocol" }
+lnx-surface = { path = "../lnx-surface" }
+club-kdl = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"

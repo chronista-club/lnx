@@ -152,6 +152,15 @@ impl Broker {
             .get(session)
             .ok_or(AccessError::UnknownSession)?
             .clone();
+        self.enable_for_client(id, &client, revision, takeover)
+    }
+    pub fn enable_for_client(
+        &mut self,
+        id: &str,
+        client: &str,
+        revision: u64,
+        takeover: bool,
+    ) -> Result<(), AccessError> {
         let gear = self.gears.get_mut(id).ok_or(AccessError::UnknownGear)?;
         if gear.assignment.revision != revision {
             return Err(AccessError::StaleRevision);
@@ -159,17 +168,17 @@ impl Broker {
         if gear.phase == Phase::Releasing {
             return Err(AccessError::Pending);
         }
-        if gear.assignment.client_id.as_deref() == Some(&client) {
+        if gear.assignment.client_id.as_deref() == Some(client) {
             return Ok(());
         }
         if gear.assignment.client_id.is_some() && !takeover {
             return Err(AccessError::Conflict);
         }
-        gear.assignment.client_id = Some(client.clone());
+        gear.assignment.client_id = Some(client.to_string());
         gear.assignment.revision += 1;
         if gear.lease.is_some() {
             gear.phase = Phase::Releasing;
-            gear.releasing_to = Some(client);
+            gear.releasing_to = Some(client.to_string());
             self.quiescent.remove(id);
         } else {
             self.activate(id);
@@ -180,7 +189,16 @@ impl Broker {
         let client = self
             .sessions
             .get(session)
-            .ok_or(AccessError::UnknownSession)?;
+            .ok_or(AccessError::UnknownSession)?
+            .clone();
+        self.disable_for_client(id, &client, revision)
+    }
+    pub fn disable_for_client(
+        &mut self,
+        id: &str,
+        client: &str,
+        revision: u64,
+    ) -> Result<(), AccessError> {
         let gear = self.gears.get_mut(id).ok_or(AccessError::UnknownGear)?;
         if gear.assignment.revision != revision {
             return Err(AccessError::StaleRevision);
@@ -188,7 +206,7 @@ impl Broker {
         if gear
             .assignment
             .client_id
-            .as_ref()
+            .as_deref()
             .is_some_and(|c| c != client)
         {
             return Err(AccessError::Conflict);
@@ -292,6 +310,12 @@ impl Broker {
     }
     pub fn client_for_session(&self, session: &str) -> Option<&str> {
         self.sessions.get(session).map(String::as_str)
+    }
+    pub fn session_for_client(&self, client: &str) -> Option<&str> {
+        self.sessions
+            .iter()
+            .find(|(_, c)| c.as_str() == client)
+            .map(|(s, _)| s.as_str())
     }
     pub fn is_quiescent(&self, id: &str) -> bool {
         self.quiescent.contains(id)

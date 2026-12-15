@@ -1,5 +1,6 @@
-//! アプリ（Vantage Point 等）が `lnx-server` の `gear` channel に接続するための Rust SDK。
+//! アプリ（Vantage Point 等）が `lnx-server` の `gear` / `vp-rpeek` channel に接続するための Rust SDK。
 pub use lnx_protocol::{self as protocol, wire::*};
+pub use lnx_vp_plugin as rpeek;
 use unison::network::{ProtocolClient, QuicClient, TrustAnchors, channel::UnisonChannel};
 
 #[derive(Debug, thiserror::Error)]
@@ -210,6 +211,139 @@ impl Client {
         reply
             .snapshot
             .ok_or_else(|| anyhow::anyhow!("lnx reply missing snapshot"))
+    }
+}
+
+/// Vantage Point R-Peek Plugin Host 用の汎用 `vp-rpeek` チャネルクライアント。
+pub struct RpeekClient {
+    transport: ProtocolClient,
+    channel: UnisonChannel,
+}
+
+impl RpeekClient {
+    pub async fn connect_manifest(
+        manifest: &rpeek::PluginManifest,
+        client_id: impl Into<String>,
+        display_name: impl Into<String>,
+    ) -> anyhow::Result<(Self, rpeek::PaneSnapshot)> {
+        manifest.validate()?;
+        let endpoint = Client::load_endpoint(&manifest.endpoint_file)?;
+        Self::connect_channel(
+            &endpoint,
+            &manifest.channel,
+            rpeek::RpeekHello {
+                protocol_version: rpeek::RPEEK_PROTOCOL_VERSION,
+                client_id: client_id.into(),
+                display_name: display_name.into(),
+                auth_token: endpoint.auth_token.clone(),
+            },
+        )
+        .await
+    }
+
+    pub async fn connect(
+        endpoint: &Endpoint,
+        mut hello: rpeek::RpeekHello,
+    ) -> anyhow::Result<(Self, rpeek::PaneSnapshot)> {
+        if hello.auth_token.is_empty() {
+            hello.auth_token = endpoint.auth_token.clone();
+        }
+        Self::connect_channel(endpoint, rpeek::RPEEK_CHANNEL, hello).await
+    }
+
+    pub async fn connect_channel(
+        endpoint: &Endpoint,
+        channel_name: &str,
+        hello: rpeek::RpeekHello,
+    ) -> anyhow::Result<(Self, rpeek::PaneSnapshot)> {
+        let quic = QuicClient::builder()
+            .trust_anchors(TrustAnchors::Custom(vec![
+                endpoint.certificate_der.clone().into(),
+            ]))
+            .build()?;
+        let transport = ProtocolClient::new(quic);
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            transport.connect(&format!("https://localhost:{}", endpoint.port)),
+        )
+        .await??;
+        let channel = match tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            transport.open_channel(channel_name),
+        )
+        .await
+        {
+            Ok(Ok(ch)) => ch.with_request_timeout(std::time::Duration::from_secs(18)),
+            Ok(Err(err)) => {
+                let _ = transport.disconnect().await;
+                return Err(err.into());
+            }
+            Err(err) => {
+                let _ = transport.disconnect().await;
+                return Err(err.into());
+            }
+        };
+        let client = Self { transport, channel };
+        let reply: rpeek::RpeekReply = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            client.channel.request("Hello", &hello),
+        )
+        .await??;
+        if let Some(error) = reply.error {
+            let _ = client.close().await;
+            return Err(RemoteError {
+                code: error.code,
+                message: error.message,
+            }
+            .into());
+        }
+        match reply.pane {
+            Some(pane) => Ok((client, pane)),
+            None => {
+                let _ = client.close().await;
+                anyhow::bail!("vp-rpeek reply missing pane snapshot")
+            }
+        }
+    }
+
+    pub async fn get_pane(&self) -> anyhow::Result<rpeek::PaneSnapshot> {
+        let reply: rpeek::RpeekReply = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            self.channel.request("GetPane", &serde_json::json!({})),
+        )
+        .await??;
+        if let Some(error) = reply.error {
+            return Err(RemoteError {
+                code: error.code,
+                message: error.message,
+            }
+            .into());
+        }
+        reply
+            .pane
+            .ok_or_else(|| anyhow::anyhow!("vp-rpeek reply missing pane snapshot"))
+    }
+
+    pub async fn dispatch_action(
+        &self,
+        request: &rpeek::DispatchActionRequest,
+    ) -> anyhow::Result<rpeek::DispatchActionReply> {
+        Ok(tokio::time::timeout(
+            std::time::Duration::from_secs(18),
+            self.channel.request("DispatchAction", request),
+        )
+        .await??)
+    }
+
+    pub async fn recv_event(&self) -> anyhow::Result<rpeek::PaneChangedEvent> {
+        let message = self.channel.recv().await?;
+        Ok(serde_json::from_value(message.payload_as_value()?)?)
+    }
+
+    pub async fn close(&self) -> anyhow::Result<()> {
+        let _ = self.channel.close().await;
+        self.transport.disconnect().await?;
+        Ok(())
     }
 }
 

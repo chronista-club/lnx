@@ -14,6 +14,13 @@ pub struct Service {
 }
 impl Service {
     pub async fn start(runtime: Runtime) -> anyhow::Result<Self> {
+        Self::start_with_console(runtime, None).await
+    }
+
+    pub async fn start_with_console(
+        runtime: Runtime,
+        console: Option<Arc<crate::console::ConsoleHub>>,
+    ) -> anyhow::Result<Self> {
         let epoch = runtime.broker.epoch().to_owned();
         let runtime = Arc::new(Mutex::new(runtime));
         let token = uuid::Uuid::new_v4().to_string();
@@ -28,6 +35,25 @@ impl Service {
             "club.chronista.lnx",
         ));
         server.enable_discovery(crate::LNX_GEAR_KDL).await?;
+        let rpeek_runtime = runtime.clone();
+        let rpeek_auth = token.clone();
+        let rpeek_console = console.clone();
+        server
+            .register_channel(lnx_vp_plugin::RPEEK_CHANNEL, move |_ctx, stream| {
+                let rpeek_runtime = rpeek_runtime.clone();
+                let rpeek_auth = rpeek_auth.clone();
+                let rpeek_console = rpeek_console.clone();
+                async move {
+                    crate::gear::vp_rpeek::serve_vp_rpeek(
+                        rpeek_runtime,
+                        rpeek_console,
+                        rpeek_auth,
+                        UnisonChannel::new(stream),
+                    )
+                    .await
+                }
+            })
+            .await;
         let shared = runtime.clone();
         let auth = token.clone();
         server.register_channel(CHANNEL, move |_ctx, stream| {

@@ -1,0 +1,496 @@
+// mem_1Ci22EfJdByiBi5Ybr1Zga — 実 QUIC・実 SettingsStore・実 ConsoleHub による vp-rpeek 統合テスト。
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lnx_client::rpeek::{
+    ActionValue, DispatchActionRequest, PaneNode, PluginManifest, RPEEK_PROTOCOL_VERSION,
+    RpeekHello,
+};
+use lnx_client::{Client, RpeekClient};
+use lnx_protocol::{Broker, PROTOCOL_VERSION, wire::Hello};
+use lnx_server::console::ConsoleHub;
+use lnx_server::gear::{runtime::Runtime, service::Service, settings::SettingsStore};
+
+type RecordedMidiLog = Arc<Mutex<Vec<(String, Vec<Vec<u8>>)>>>;
+
+async fn start_with_l6max_and_roto(
+    path: &std::path::Path,
+) -> (Service, Arc<ConsoleHub>, RecordedMidiLog) {
+    let mut broker = Broker::new("test-epoch-rpeek");
+    broker.add_gear("l6max", "l6max", true);
+    broker.gears.get_mut("l6max").unwrap().name = "ZOOM LiveTrak L6max".into();
+    broker.add_gear("roto", "roto", true);
+    broker.gears.get_mut("roto").unwrap().name = "Melbourne ROTO-CONTROL".into();
+
+    let console = ConsoleHub::new(path.join("surfaces")).unwrap();
+    console.set_hardware_status("l6max", true, None);
+    let sent_midi: RecordedMidiLog = Arc::new(Mutex::new(Vec::new()));
+    let sink_ref = Arc::clone(&sent_midi);
+    console.set_midi_sink(Arc::new(move |gear_id, frames| {
+        sink_ref.lock().unwrap().push((gear_id.to_string(), frames));
+    }));
+
+    let runtime = Runtime::new(broker, SettingsStore::new(path)).unwrap();
+    let service = Service::start_with_console(runtime, Some(Arc::clone(&console)))
+        .await
+        .unwrap();
+    (service, console, sent_midi)
+}
+
+#[tokio::test]
+async fn vp_rpeek_rejects_wrong_auth_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    let bad = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point".into(),
+            auth_token: "wrong-token".into(),
+        },
+    )
+    .await;
+    let err = match bad {
+        Ok(_) => panic!("wrong auth_token must fail"),
+        Err(err) => err,
+    };
+    let remote = err
+        .downcast_ref::<lnx_client::RemoteError>()
+        .expect("expected RemoteError on wrong auth_token");
+    assert_eq!(remote.code, "unauthenticated");
+    service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn vp_rpeek_connects_via_manifest_controls_l6max_surface_and_receives_hardware_midi_pushes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, console, sent_midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    let endpoint_path = dir.path().join("endpoint.json");
+    std::fs::write(
+        &endpoint_path,
+        serde_json::to_vec_pretty(&service.endpoint).unwrap(),
+    )
+    .unwrap();
+
+    let manifest_kdl = PluginManifest::lnx_default(endpoint_path).to_kdl().unwrap();
+    let parsed_manifest = PluginManifest::from_kdl(&manifest_kdl).unwrap();
+
+    let (rpeek, initial_pane) =
+        RpeekClient::connect_manifest(&parsed_manifest, "vantage-point", "Vantage Point")
+            .await
+            .unwrap();
+    assert_eq!(initial_pane.plugin_id, "lnx");
+
+    // 1. Set Ch 1 Volume via R-Peek slider action -> updates ConsoleHub & emits MIDI CC 7
+    let reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "surface.set:l6max:track.1.volume".into(),
+            value: ActionValue::Number(0.0),
+        })
+        .await
+        .unwrap();
+    assert!(reply.ok, "apply fader failed: {:?}", reply.error);
+
+    let surf_sec = reply
+        .pane
+        .sections
+        .iter()
+        .find(|s| s.id == "surface")
+        .expect("surface section");
+    let ch1_display = surf_sec.nodes.iter().find_map(|n| match n {
+        PaneNode::Slider {
+            id, display_value, ..
+        } if id == "track.1.volume" => Some(display_value.clone()),
+        _ => None,
+    });
+    assert_eq!(ch1_display.as_deref(), Some("0.0 dB"));
+    assert!(
+        !sent_midi.lock().unwrap().is_empty(),
+        "expected MIDI frames sent to hardware sink"
+    );
+
+    // 2. Hardware MIDI CC 20 (Ch 1 Mute ON = 127 on channel 1 -> 0xB0, 20, 127) pushes PaneChanged!
+    assert!(console.observe_hardware_midi("l6max", &[0xB0, 20, 127]));
+    let pushed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let ev = rpeek.recv_event().await.unwrap();
+            let muted = ev
+                .pane
+                .sections
+                .iter()
+                .find(|s| s.id == "surface")
+                .and_then(|sec| {
+                    sec.nodes.iter().find_map(|n| match n {
+                        PaneNode::Slider { id, muted, .. } if id == "track.1.volume" => *muted,
+                        _ => None,
+                    })
+                });
+            if muted == Some(true) {
+                return ev;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for PaneChanged after hardware MIDI");
+    assert_eq!(pushed.pane.plugin_id, "lnx");
+
+    rpeek.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn vp_rpeek_coexists_with_vp_daemon_gear_session_and_handles_takeover_confirm_flow() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    // 1. Another app ("ladyland") holds lease on "roto"
+    let (other_client, other_snap) = Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "ladyland".into(),
+            display_name: "Ladyland".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let roto_rev = other_snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "roto")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    other_client
+        .set_enabled(&lnx_protocol::wire::SetEnabled {
+            gear_id: "roto".into(),
+            enabled: true,
+            expected_revision: roto_rev,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+
+    // 2. vp-daemon is ALSO connected on `gear` channel as "vantage-point"
+    let (vp_daemon_gear, _) = Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point Daemon".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    // 3. vp-app R-Peek connects on `vp-rpeek` channel as "vantage-point" (must NOT fail with AlreadyConnected!)
+    let (rpeek, _) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point R-Peek".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // Select ROTO tab
+    let _ = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.select".into(),
+            value: ActionValue::Select("roto".into()),
+        })
+        .await
+        .unwrap();
+
+    // 4. Turning Lease ON without takeover -> produces ConfirmBanner instead of forcibly stealing
+    let conflict_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.lease:roto".into(),
+            value: ActionValue::Bool(true),
+        })
+        .await
+        .unwrap();
+    let has_banner = conflict_reply
+        .pane
+        .sections
+        .iter()
+        .find(|s| s.id == "gears")
+        .unwrap()
+        .nodes
+        .iter()
+        .any(|n| {
+            matches!(
+                n,
+                PaneNode::ConfirmBanner { confirm_action_id, .. }
+                    if confirm_action_id == "gear.takeover.confirm:roto"
+            )
+        });
+    assert!(
+        has_banner,
+        "expected takeover confirmation banner on conflict"
+    );
+
+    // 5. User clicks Confirm Takeover -> transitions ROTO assignment to "vantage-point"
+    let takeover_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.takeover.confirm:roto".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(
+        takeover_reply.ok,
+        "takeover confirm failed: {:?}",
+        takeover_reply.error
+    );
+
+    // Closing R-Peek must NOT disconnect vp_daemon_gear's "vantage-point" session!
+    rpeek.close().await.unwrap();
+    let snap_after = vp_daemon_gear.snapshot().await.unwrap();
+    let roto_owner = snap_after
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "roto")
+        .and_then(|g| g.state.assignment.client_id.clone());
+    assert_eq!(roto_owner.as_deref(), Some("vantage-point"));
+
+    vp_daemon_gear.close().await.unwrap();
+    other_client.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn vp_rpeek_lease_before_vp_daemon_connects_does_not_block_daemon_hello() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    // 1. R-Peek connects FIRST (before vp-daemon connects on `gear` channel) and enables ROTO lease
+    let (rpeek, _) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point R-Peek".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let enable_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.lease:roto".into(),
+            value: ActionValue::Bool(true),
+        })
+        .await
+        .unwrap();
+    assert!(
+        enable_reply.ok,
+        "rpeek lease enable failed: {:?}",
+        enable_reply.error
+    );
+
+    // 2. Now vp-daemon connects on `gear` channel with the same client_id = "vantage-point"
+    // Must NOT fail with `already_connected`, and must immediately activate the waiting ROTO lease!
+    let (vp_daemon_gear, daemon_snap) = Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point Daemon".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .expect(
+        "vp-daemon Hello must not be blocked by AlreadyConnected when R-Peek toggled lease first",
+    );
+
+    let roto = daemon_snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "roto")
+        .expect("roto present");
+    assert_eq!(roto.state.phase, lnx_protocol::Phase::Active);
+    assert_eq!(
+        roto.state.lease.as_ref().map(|l| l.session_id.as_str()),
+        Some(daemon_snap.session_id.as_str())
+    );
+
+    rpeek.close().await.unwrap();
+    vp_daemon_gear.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn vp_rpeek_ask_agent_relays_to_console_responder_and_binary_writes_manifest() {
+    use lnx_server::config::ServerConfig;
+    use lnx_server::console::ConsoleWireEvent;
+    use lnx_server::identity::ServerIdentity;
+    use lnx_server::registry::Registry;
+    use lnx_server::serve;
+    use lnx_surface::{ControlEdit, EditMode};
+    use serde_json::{Value, json};
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+    use unison::network::{ProtocolClient, QuicClient, TrustAnchors};
+
+    // Part A: AskAgent relay over vp-rpeek <-> console
+    let dir = tempfile::tempdir().unwrap();
+    let (service, console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+    let id = ServerIdentity::load_or_create(dir.path()).unwrap();
+    let main_server = serve::build_with_console(
+        ServerConfig {
+            name: "lnx-rpeek-agent".into(),
+            servers: vec![],
+        },
+        Registry::new(vec![]),
+        Arc::clone(&console),
+        Instant::now(),
+    )
+    .await
+    .unwrap();
+    let listening = Arc::new(main_server)
+        .listener("[::1]:0")
+        .cert(id.cert_source())
+        .spawn()
+        .await
+        .unwrap();
+    let main_port = listening.local_addr().port();
+
+    let quic = QuicClient::builder()
+        .trust_anchors(TrustAnchors::Custom(vec![id.cert_der().to_vec().into()]))
+        .build()
+        .unwrap();
+    let agent_client = ProtocolClient::new(quic);
+    agent_client
+        .connect(&format!("https://[::1]:{main_port}"))
+        .await
+        .unwrap();
+    let agent_ch = agent_client.open_channel("console").await.unwrap();
+    let reg: Value = agent_ch
+        .request("RegisterAgent", &json!({ "name": "Test Link Responder" }))
+        .await
+        .unwrap();
+    assert_eq!(reg["ok"], true);
+
+    // Spawn mock responder for one AgentPrompt
+    let responder = tokio::spawn(async move {
+        loop {
+            let msg = agent_ch.recv().await.unwrap();
+            let ev: ConsoleWireEvent =
+                serde_json::from_value(msg.payload_as_value().unwrap()).unwrap();
+            if let ConsoleWireEvent::AgentPrompt { request_id, .. } = ev {
+                let _: Value = agent_ch
+                    .request(
+                        "SubmitAgentPlan",
+                        &json!({
+                            "request_id": request_id,
+                            "ok": true,
+                            "reply": "MONITOR を -9.0 dB に下げました",
+                            "edits": [ControlEdit {
+                                control_id: "monitor.volume".into(),
+                                mode: EditMode::Set,
+                                value: -9.0,
+                            }],
+                        }),
+                    )
+                    .await
+                    .unwrap();
+                break;
+            }
+        }
+    });
+
+    let (rpeek, _) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let ask_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "agent.ask:l6max".into(),
+            value: ActionValue::Text("モニター少し下げて".into()),
+        })
+        .await
+        .unwrap();
+    assert!(ask_reply.ok, "agent.ask failed: {:?}", ask_reply.error);
+    assert_eq!(
+        ask_reply.notice.as_deref(),
+        Some("MONITOR を -9.0 dB に下げました")
+    );
+    responder.await.unwrap();
+    rpeek.close().await.unwrap();
+    let _ = agent_client.disconnect().await;
+    let _ = listening.shutdown().await;
+    service.shutdown().await.unwrap();
+
+    // Part B: Real `lnx-server` binary emits `~/.config/vp/rpeek-plugins/lnx.kdl` & serves `vp-rpeek`
+    let home_dir = tempfile::tempdir().unwrap();
+    let log_path = home_dir.path().join("lnx-server.log");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lnx-server"))
+        .args([
+            "--addr",
+            "[::1]:0",
+            "--local-addr",
+            "[::1]:0",
+            "--no-mdns",
+            "--log-file",
+            log_path.to_str().unwrap(),
+        ])
+        .env("HOME", home_dir.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("VP_PROFILE")
+        .env_remove("APP_SANDBOX_CONTAINER_ID")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn lnx-server");
+
+    let xdg_manifest_path = home_dir.path().join(".config/vp/rpeek-plugins/lnx.kdl");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !xdg_manifest_path.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for manifest at {}",
+            xdg_manifest_path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let kdl_text = std::fs::read_to_string(&xdg_manifest_path).unwrap();
+    let manifest = PluginManifest::from_kdl(&kdl_text).unwrap();
+    let (bin_rpeek, bin_pane) =
+        RpeekClient::connect_manifest(&manifest, "vantage-point", "Vantage Point")
+            .await
+            .unwrap();
+    assert_eq!(bin_pane.plugin_id, "lnx");
+    bin_rpeek.close().await.unwrap();
+
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    let _ = child.wait();
+}

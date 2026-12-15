@@ -78,6 +78,15 @@ pub struct ApplyEditsError {
     pub snapshot: Option<Box<ConsoleSnapshot>>,
 }
 
+#[derive(Debug, Clone)]
+pub struct AskAgentOutcome {
+    pub ok: bool,
+    pub reply: String,
+    pub summary: String,
+    pub error: Option<String>,
+    pub snapshot: Option<ConsoleSnapshot>,
+}
+
 pub struct ConsoleHub {
     surfaces_dir: PathBuf,
     slots: Mutex<BTreeMap<String, GearConsoleSlot>>,
@@ -152,6 +161,24 @@ impl ConsoleHub {
             .expect("console slots poisoned")
             .keys()
             .cloned()
+            .collect()
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<ConsoleWireEvent> {
+        self.events_tx.subscribe()
+    }
+
+    pub fn all_snapshots(&self) -> BTreeMap<String, ConsoleSnapshot> {
+        let agent_available = self.is_agent_available();
+        let slots = self.slots.lock().expect("console slots poisoned");
+        slots
+            .iter()
+            .map(|(id, slot)| {
+                (
+                    id.clone(),
+                    Self::build_snapshot_locked(slot, id, agent_available),
+                )
+            })
             .collect()
     }
 
@@ -372,6 +399,128 @@ impl ConsoleHub {
             });
         }
     }
+
+    pub async fn ask_agent(
+        &self,
+        gear_id: &str,
+        prompt: String,
+        locale: String,
+    ) -> AskAgentOutcome {
+        let snap = match self.snapshot(gear_id) {
+            Ok(s) => s,
+            Err(err) => {
+                return AskAgentOutcome {
+                    ok: false,
+                    reply: String::new(),
+                    summary: String::new(),
+                    error: Some(err),
+                    snapshot: None,
+                };
+            }
+        };
+
+        let agent_sender = self
+            .agent_tx
+            .lock()
+            .expect("agent_tx poisoned")
+            .as_ref()
+            .map(|(_, tx)| tx.clone());
+        let Some(agent_sender) = agent_sender else {
+            return AskAgentOutcome {
+                ok: false,
+                reply: String::new(),
+                summary: String::new(),
+                error: Some("agent_unavailable".into()),
+                snapshot: Some(snap),
+            };
+        };
+
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let (tx, rx) = oneshot::channel();
+        self.pending_requests
+            .lock()
+            .expect("pending_requests poisoned")
+            .insert(request_id.clone(), tx);
+
+        if agent_sender
+            .send(ConsoleWireEvent::AgentPrompt {
+                request_id: request_id.clone(),
+                gear_id: gear_id.to_string(),
+                prompt,
+                locale,
+                snapshot: snap.clone(),
+            })
+            .is_err()
+        {
+            self.pending_requests
+                .lock()
+                .expect("pending_requests poisoned")
+                .remove(&request_id);
+            return AskAgentOutcome {
+                ok: false,
+                reply: String::new(),
+                summary: String::new(),
+                error: Some("agent_unavailable".into()),
+                snapshot: Some(snap),
+            };
+        }
+
+        match tokio::time::timeout(Duration::from_secs(15), rx).await {
+            Ok(Ok(plan)) => {
+                if !plan.ok {
+                    return AskAgentOutcome {
+                        ok: false,
+                        reply: plan.reply,
+                        summary: String::new(),
+                        error: Some(plan.error.unwrap_or_else(|| "agent_error".into())),
+                        snapshot: self.snapshot(gear_id).ok(),
+                    };
+                }
+                if plan.edits.is_empty() {
+                    return AskAgentOutcome {
+                        ok: true,
+                        reply: plan.reply,
+                        summary: String::new(),
+                        error: None,
+                        snapshot: self.snapshot(gear_id).ok(),
+                    };
+                }
+                match self.apply_edits(gear_id, &plan.edits) {
+                    Ok((summary, updated)) => AskAgentOutcome {
+                        ok: true,
+                        reply: if plan.reply.is_empty() {
+                            summary.clone()
+                        } else {
+                            plan.reply
+                        },
+                        summary,
+                        error: None,
+                        snapshot: Some(updated),
+                    },
+                    Err(err) => AskAgentOutcome {
+                        ok: false,
+                        reply: plan.reply,
+                        summary: String::new(),
+                        error: Some(err.message),
+                        snapshot: err.snapshot.map(|b| *b),
+                    },
+                }
+            }
+            _ => {
+                self.pending_requests
+                    .lock()
+                    .expect("pending_requests poisoned")
+                    .remove(&request_id);
+                AskAgentOutcome {
+                    ok: false,
+                    reply: String::new(),
+                    summary: String::new(),
+                    error: Some("agent_timeout".into()),
+                    snapshot: self.snapshot(gear_id).ok(),
+                }
+            }
+        }
+    }
 }
 
 pub async fn serve_console(
@@ -533,114 +682,17 @@ async fn handle_request(
                 .unwrap_or("ja")
                 .to_string();
 
-            let snap = match hub.snapshot(&gear_id) {
-                Ok(s) => s,
-                Err(err) => {
-                    return json!({
-                        "ok": false,
-                        "reply": "",
-                        "summary": "",
-                        "error": err,
-                        "snapshot": Value::Null,
-                    });
-                }
-            };
-
-            let agent_sender = hub
-                .agent_tx
-                .lock()
-                .expect("agent_tx poisoned")
-                .as_ref()
-                .map(|(_, tx)| tx.clone());
-            let Some(agent_sender) = agent_sender else {
-                return json!({
-                    "ok": false,
-                    "reply": "",
-                    "summary": "",
-                    "error": "agent_unavailable",
-                    "snapshot": snap,
-                });
-            };
-
-            let request_id = uuid::Uuid::new_v4().to_string();
-            let (tx, rx) = oneshot::channel();
-            hub.pending_requests
-                .lock()
-                .expect("pending_requests poisoned")
-                .insert(request_id.clone(), tx);
-
-            if agent_sender
-                .send(ConsoleWireEvent::AgentPrompt {
-                    request_id: request_id.clone(),
-                    gear_id: gear_id.clone(),
-                    prompt,
-                    locale,
-                    snapshot: snap.clone(),
-                })
-                .is_err()
-            {
-                hub.pending_requests
-                    .lock()
-                    .expect("pending_requests poisoned")
-                    .remove(&request_id);
-                return json!({
-                    "ok": false,
-                    "reply": "",
-                    "summary": "",
-                    "error": "agent_unavailable",
-                    "snapshot": snap,
-                });
+            let out = hub.ask_agent(&gear_id, prompt, locale).await;
+            let mut resp = json!({
+                "ok": out.ok,
+                "reply": out.reply,
+                "summary": out.summary,
+                "snapshot": out.snapshot,
+            });
+            if let Some(err) = out.error {
+                resp["error"] = json!(err);
             }
-
-            match tokio::time::timeout(Duration::from_secs(15), rx).await {
-                Ok(Ok(plan)) => {
-                    if !plan.ok {
-                        return json!({
-                            "ok": false,
-                            "reply": plan.reply,
-                            "summary": "",
-                            "error": plan.error.unwrap_or_else(|| "agent_error".into()),
-                            "snapshot": hub.snapshot(&gear_id).ok(),
-                        });
-                    }
-                    if plan.edits.is_empty() {
-                        return json!({
-                            "ok": true,
-                            "reply": plan.reply,
-                            "summary": "",
-                            "snapshot": hub.snapshot(&gear_id).ok(),
-                        });
-                    }
-                    match hub.apply_edits(&gear_id, &plan.edits) {
-                        Ok((summary, updated)) => json!({
-                            "ok": true,
-                            "reply": if plan.reply.is_empty() { summary.clone() } else { plan.reply },
-                            "summary": summary,
-                            "snapshot": updated,
-                        }),
-                        Err(err) => json!({
-                            "ok": false,
-                            "reply": plan.reply,
-                            "summary": "",
-                            "error": err.message,
-                            "snapshot": err.snapshot,
-                        }),
-                    }
-                }
-                _ => {
-                    hub.pending_requests
-                        .lock()
-                        .expect("pending_requests poisoned")
-                        .remove(&request_id);
-                    json!({
-                        "ok": false,
-                        "reply": "",
-                        "summary": "",
-                        "error": "agent_timeout",
-                        "snapshot": hub.snapshot(&gear_id).ok(),
-                    })
-                }
-            }
+            resp
         }
         "SubmitCallCheck" => {
             let request_id = payload
