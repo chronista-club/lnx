@@ -117,6 +117,50 @@ public final class Client: Sendable {
         try await request(SnapshotRequest())
     }
 
+    public func assignGear(
+        gearID: String, clientID: String?, expectedRevision: UInt64, takeover: Bool = false
+    ) async throws -> Snapshot {
+        try await request(
+            AssignGearRequest(
+                gearID: gearID, clientID: clientID, expectedRevision: expectedRevision, takeover: takeover
+            )
+        )
+    }
+
+    public func forgetGear(gearID: String) async throws -> Snapshot {
+        try await request(ForgetGearRequest(gearID: gearID))
+    }
+
+    public func forgetClient(clientID: String) async throws -> Snapshot {
+        try await request(ForgetClientRequest(clientID: clientID))
+    }
+
+    public func updateGearMeta(
+        gearID: String, maker: String, model: String, kind: String, capabilities: [String] = []
+    ) async throws -> Snapshot {
+        try await request(
+            UpdateGearMetaRequest(
+                gearID: gearID, maker: maker, model: model, kind: kind, capabilities: capabilities
+            )
+        )
+    }
+
+    public func reorderRack(gearIDs: [String]) async throws -> Snapshot {
+        try await request(ReorderRackRequest(gearIDs: gearIDs))
+    }
+
+    public func saveRackProfile(name: String) async throws -> Snapshot {
+        try await request(SaveRackProfileRequest(name: name))
+    }
+
+    public func selectRackProfile(name: String) async throws -> Snapshot {
+        try await request(SelectRackProfileRequest(name: name))
+    }
+
+    public func deleteRackProfile(name: String) async throws -> Snapshot {
+        try await request(DeleteRackProfileRequest(name: name))
+    }
+
     public func close() async {
         await channel.close()
         await connection.disconnect()
@@ -246,4 +290,68 @@ private struct ApplyGearSetupRequest: UnisonRequest, Sendable {
     enum CodingKeys: String, CodingKey {
         case gearID = "gear_id", leaseToken = "lease_token", setup, content
     }
+}
+
+private struct AssignGearRequest: UnisonRequest, Sendable {
+    static let method = "AssignGear"
+    typealias Response = Reply
+    var gearID: String
+    var clientID: String?
+    var expectedRevision: UInt64
+    var takeover: Bool
+    enum CodingKeys: String, CodingKey {
+        case gearID = "gear_id", clientID = "client_id", expectedRevision = "expected_revision", takeover
+    }
+}
+
+private struct ForgetGearRequest: UnisonRequest, Sendable {
+    static let method = "ForgetGear"
+    typealias Response = Reply
+    var gearID: String
+    enum CodingKeys: String, CodingKey { case gearID = "gear_id" }
+}
+
+private struct ForgetClientRequest: UnisonRequest, Sendable {
+    static let method = "ForgetClient"
+    typealias Response = Reply
+    var clientID: String
+    enum CodingKeys: String, CodingKey { case clientID = "client_id" }
+}
+
+private struct UpdateGearMetaRequest: UnisonRequest, Sendable {
+    static let method = "UpdateGearMeta"
+    typealias Response = Reply
+    var gearID: String
+    var maker: String
+    var model: String
+    var kind: String
+    var capabilities: [String]
+    enum CodingKeys: String, CodingKey {
+        case gearID = "gear_id", maker, model, kind, capabilities
+    }
+}
+
+private struct ReorderRackRequest: UnisonRequest, Sendable {
+    static let method = "ReorderRack"
+    typealias Response = Reply
+    var gearIDs: [String]
+    enum CodingKeys: String, CodingKey { case gearIDs = "gear_ids" }
+}
+
+private struct SaveRackProfileRequest: UnisonRequest, Sendable {
+    static let method = "SaveRackProfile"
+    typealias Response = Reply
+    var name: String
+}
+
+private struct SelectRackProfileRequest: UnisonRequest, Sendable {
+    static let method = "SelectRackProfile"
+    typealias Response = Reply
+    var name: String
+}
+
+private struct DeleteRackProfileRequest: UnisonRequest, Sendable {
+    static let method = "DeleteRackProfile"
+    typealias Response = Reply
+    var name: String
 }

@@ -1,0 +1,104 @@
+// lnx 単一正本 Gear カタログ（docs/spec/05-plug-identify-and-rack.md, docs/design/07-plug-identify-and-rack.md）
+// Action: mem_1Ci5zR44QVXb8J6hKFCdhD
+
+vendor 0x0499 name="Yamaha"
+vendor 0x0944 name="KORG"
+vendor 0x09e8 name="AKAI"
+vendor 0x1686 name="ZOOM"
+vendor 0x2e8a name="Melbourne Instruments"
+vendor 0x1397 name="Behringer"
+vendor 0x23e5 name="Antelope Audio"
+vendor 0x9516 name="Studiologic"
+vendor 0x1c75 name="Arturia"
+vendor 0x303a name="Chronista"
+vendor 0x0582 name="Roland"
+vendor 0x1235 name="Novation"
+vendor 0x17cc name="Native Instruments"
+vendor 0x2982 name="Ableton"
+vendor 0x2367 name="Teenage Engineering"
+vendor 0x1935 name="Elektron"
+vendor 0x2a29 name="Expressive E"
+vendor 0x0763 name="M-Audio"
+vendor 0x2662 name="IK Multimedia"
+
+gear "fgdp" maker="Yamaha" model="FGDP-50" kind="pad_controller" capabilities="pads,audio" asset="fgdp" {
+    usb "0499:175d"
+    sysex-identity mfg="43" family=0x175d model="FGDP-50"
+    port-contains "fgdp-50"
+    port-contains "fgdp"
+    port-contains "finger drum pad"
+}
+
+gear "fgdp30" maker="Yamaha" model="FGDP-30" kind="pad_controller" capabilities="pads,audio" asset="fgdp" {
+    usb "0499:175c"
+    port-contains "fgdp-30"
+}
+
+gear "keystage" maker="KORG" model="Keystage 61" kind="keyboard" capabilities="keys,knobs,buttons,display" asset="keystage" {
+    usb "0944:0219"
+    sysex-identity mfg="42" family=0x0169 member=0x0009 model="Keystage 61"
+    sysex-identity mfg="42" family=0x0169 member=0x0001 model="Keystage 49"
+    port-contains "keystage"
+}
+
+gear "keystage49" maker="KORG" model="Keystage 49" kind="keyboard" capabilities="keys,knobs,buttons,display" asset="keystage" {
+    usb "0944:0218"
+    port-contains "keystage 49"
+    port-contains "keystage-49"
+}
+
+gear "roto" maker="Melbourne Instruments" model="ROTO-CONTROL" kind="knob_controller" capabilities="knobs,buttons,display,motorized" asset="roto" {
+    usb "2e8a:f010"
+    port-contains "roto-control"
+    port-contains "roto_control"
+}
+
+gear "lpd8" maker="AKAI" model="LPD8 mk2" kind="pad_controller" capabilities="pads,knobs" asset="lpd8" {
+    usb "09e8:004c"
+    sysex-identity mfg="47" family=0x007f member=0x0075 model="LPD8 mk2"
+    port-contains "lpd8"
+}
+
+gear "nanokontrol" maker="KORG" model="nanoKONTROL2" kind="fader_controller" capabilities="faders,knobs,buttons" asset="nanokontrol" {
+    usb "0944:0117"
+    sysex-identity mfg="42" family=0x0113 member=0x0000 model="nanoKONTROL2"
+    port-contains "nanokontrol2"
+    port-contains "nanokontrol"
+}
+
+gear "numa" maker="Studiologic" model="Numa Compact X SE" kind="keyboard" capabilities="keys,faders,knobs,display,audio" asset="numa" {
+    usb "9516:4031"
+    port-contains "ncxse"
+    port-contains "numa"
+}
+
+gear "minilab" maker="Arturia" model="MiniLab mkII" kind="keyboard" capabilities="keys,pads,knobs" asset="minilab" {
+    usb "1c75:0289"
+    port-contains "minilab mkii"
+    port-contains "minilab"
+}
+
+gear "xtouch" maker="Behringer" model="X-TOUCH" kind="fader_controller" capabilities="faders,knobs,buttons,display,motorized" asset="xtouch" {
+    usb "1397:00b1"
+    port-contains "x-touch"
+}
+
+gear "l6max" maker="ZOOM" model="LiveTrak L6max" kind="mixer" capabilities="faders,knobs,buttons,audio" asset="l6max" {
+    usb "1686:08f5"
+    port-contains "l6max"
+}
+
+gear "zenith2" maker="Antelope Audio" model="Zenith 2" kind="audio_interface" capabilities="audio,knobs" asset="zenith2" {
+    usb "23e5:a2f4"
+    port-contains "zenith 2"
+}
+
+gear "maru" maker="Chronista" model="maru" kind="knob_controller" capabilities="knobs,pads,buttons,display" {
+    usb "303a:8000"
+    port-contains "maru"
+}
+
+gear "osmose" maker="Expressive E" model="Osmose" kind="keyboard" capabilities="keys,display,audio" {
+    usb "2a29:0001"
+    port-contains "osmose"
+}

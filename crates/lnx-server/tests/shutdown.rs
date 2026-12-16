@@ -89,11 +89,18 @@ fn sigterm_で畳んで正常に抜ける() {
         )
         .await
         .expect("実プロセスの gear channel に接続できること");
+        // Plug & Entry (spec 05): 初期状態の空 state-dir では未接続のダミー台帳を作らず、
+        // 実機接続中の機材のみが present == true でマウントされ、既定 Rack プロファイルが返る。
+        assert_eq!(snapshot.rack.active_profile, "default");
         assert!(
-            snapshot.gears.iter().any(|g| g.state.gear_id == "maru"),
-            "maru が PROFILES に含まれていること"
+            snapshot.gears.iter().all(|g| g.state.present),
+            "初期 state-dir に未接続ダミー機材が含まれないこと: {:?}",
+            snapshot
+                .gears
+                .iter()
+                .map(|g| (&g.state.gear_id, g.state.present))
+                .collect::<Vec<_>>()
         );
-        assert!(snapshot.gears.len() >= 11);
         let _ = client.close().await;
     });
     send("-TERM", &child);

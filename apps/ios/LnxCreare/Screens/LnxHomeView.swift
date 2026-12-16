@@ -4,7 +4,7 @@ import SwiftUI
 struct LnxHomeView: View {
     let supervisor: LinkSupervisor
     private var langSettings: LanguageSettings { .shared }
-    @State private var showingGearDesk = false
+    @State private var showingGearRack = false
     @State private var showingSurfaceConsole = false
     #if os(macOS)
     @State private var offeringPairing = false
@@ -26,8 +26,8 @@ struct LnxHomeView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
                     .accessibilityIdentifier("home.surfaceConsole")
-                Button("Gear & Desk") { showingGearDesk = true }
-                    .accessibilityIdentifier("home.gearDesk")
+                Button("Gear & Rack") { showingGearRack = true }
+                    .accessibilityIdentifier("home.gearRack")
             }
             Spacer()
             Pulse(seq: supervisor.heartbeat?.seq ?? 0)
@@ -57,8 +57,8 @@ struct LnxHomeView: View {
             }
             .padding(20)
         }
-        .sheet(isPresented: $showingGearDesk) {
-            GearDeskView { showingGearDesk = false }
+        .sheet(isPresented: $showingGearRack) {
+            GearRackView { showingGearRack = false }
                 .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showingSurfaceConsole) {

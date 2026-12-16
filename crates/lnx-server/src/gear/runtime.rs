@@ -1,7 +1,9 @@
-use crate::gear::settings::{SavedGear, SavedSettings, SettingsStore};
+use crate::gear::rack_store::{RackDocument, RackStore};
+use crate::gear::settings::{SavedGear, SavedGearMeta, SavedSettings, SettingsStore};
+use lnx_gear::catalog::{Catalog, GearKind, IdentifiedGear};
 use lnx_protocol::{
     Broker, PROTOCOL_VERSION,
-    wire::{Hello, SetEnabled},
+    wire::{AssignGear, ClientEntry, Hello, RackView, SetEnabled, UpdateGearMeta},
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -36,6 +38,13 @@ pub struct Runtime {
     pub current_setup: BTreeMap<String, u8>,
     /// 設定ポートの用事が失敗した理由
     pub config_errors: BTreeMap<String, String>,
+    /// 各 Gear の自動認識・ユーザー編集メタデータ（メーカー・型番・種別・機能タグ）
+    pub gear_meta: BTreeMap<String, SavedGearMeta>,
+    /// 直近観測した MIDI メッセージの概要（Rack の 1U / 展開モニター用）
+    pub last_midi_summaries: BTreeMap<String, String>,
+    /// Rack 並び順とプロファイル永続化（rack.kdl）
+    pub rack_store: RackStore,
+    pub rack_doc: RackDocument,
 }
 
 /// 機材の setup にする用事（design 06）
@@ -58,6 +67,102 @@ pub enum SetupAction {
 
 /// setup を持つ機材（Serial で切り替えられる）
 const SETUP_PROFILES: &[&str] = &["roto"];
+
+pub fn is_observer_only_client(client_id: &str) -> bool {
+    let lower = client_id.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "lnx-creare"
+            | "club.chronista.lnx.creare"
+            | "club.chronista.lnx.creare.mac"
+            | "tech.anycreative.lnx"
+            | "tech.anycreative.lnx.mac"
+            | "menubar"
+            | "service-probe"
+            | "claude-inspect"
+            | "vp-monitor"
+            | "shutdown-test"
+    )
+}
+
+pub fn friendly_client_label(client_id: &str) -> String {
+    match client_id.trim() {
+        "ladyland" => "Ladyland".into(),
+        "vp" | "vantage-point" => "Vantage Point".into(),
+        "creo-inspector" => "Creo Inspector".into(),
+        "dark-night" | "darknight" => "DarkNight".into(),
+        other => other.to_string(),
+    }
+}
+
+fn format_maker_model(maker: &str, model: &str) -> String {
+    if maker.is_empty() {
+        model.to_string()
+    } else if model.is_empty() {
+        maker.to_string()
+    } else if model
+        .to_ascii_lowercase()
+        .starts_with(&maker.to_ascii_lowercase())
+    {
+        model.to_string()
+    } else {
+        format!("{maker} {model}")
+    }
+}
+
+fn backfill_meta_from_catalog(
+    gear_id: &str,
+    profile_id: &str,
+    fallback_name: &str,
+    meta: &mut SavedGearMeta,
+) {
+    let base = gear_id.split('#').next().unwrap_or(gear_id);
+    if let Some(entry) = Catalog::builtin()
+        .entry(base)
+        .or_else(|| Catalog::builtin().entry(profile_id))
+    {
+        if !meta.custom_override {
+            if meta.maker.is_empty() {
+                meta.maker = entry.maker.clone();
+            }
+            if meta.model.is_empty() {
+                meta.model = entry.model.clone();
+            }
+            if meta.kind.is_empty() {
+                meta.kind = entry.kind.as_str().to_string();
+            }
+            if meta.capabilities.is_empty() {
+                meta.capabilities = entry
+                    .capabilities
+                    .iter()
+                    .map(|c| c.as_str().to_string())
+                    .collect();
+            }
+        }
+        if meta.asset_id.is_none() {
+            meta.asset_id = entry.asset_id.clone();
+        }
+    } else if !meta.custom_override && meta.model.is_empty() {
+        let clean = fallback_name
+            .strip_prefix("generic:")
+            .unwrap_or(fallback_name)
+            .trim();
+        meta.model = if clean.is_empty() {
+            gear_id.to_string()
+        } else {
+            clean.to_string()
+        };
+        let (kind, caps) =
+            lnx_gear::catalog::infer_kind_and_capabilities(&meta.maker, &meta.model, &[]);
+        if meta.kind.is_empty() {
+            meta.kind = kind.as_str().to_string();
+        }
+        if meta.capabilities.is_empty() {
+            meta.capabilities = caps.iter().map(|c| c.as_str().to_string()).collect();
+        }
+    }
+}
+
 impl Runtime {
     pub fn new(mut broker: Broker, store: SettingsStore) -> anyhow::Result<Self> {
         let mut saved = store.load()?;
@@ -81,10 +186,30 @@ impl Runtime {
                 ),
             }
         }
+        let rack_store = RackStore::new(&store.directory);
+        let mut rack_doc = rack_store.load_or_recover();
+        let mut gear_meta = BTreeMap::new();
+        for (id, device) in &mut saved.gears {
+            backfill_meta_from_catalog(id, &device.profile_id, &device.name, &mut device.meta);
+            if !device.meta.maker.is_empty() && !device.meta.model.is_empty() {
+                device.name = format_maker_model(&device.meta.maker, &device.meta.model);
+            }
+            gear_meta.insert(id.clone(), device.meta.clone());
+        }
         for (id, device) in &saved.gears {
             if !broker.gears.contains_key(id) {
                 broker.add_gear(id, &device.profile_id, false);
                 broker.gears.get_mut(id).expect("restored device").name = device.name.clone();
+            } else if !device.name.is_empty() {
+                broker.gears.get_mut(id).expect("existing device").name = device.name.clone();
+            }
+        }
+        for id in broker.gears.keys() {
+            if !gear_meta.contains_key(id) {
+                let d = &broker.gears[id];
+                let mut m = SavedGearMeta::default();
+                backfill_meta_from_catalog(id, &d.profile_id, &d.name, &mut m);
+                gear_meta.insert(id.clone(), m);
             }
         }
         broker.restore(
@@ -94,6 +219,9 @@ impl Runtime {
                 .map(|(id, d)| (id.clone(), d.assignment.clone()))
                 .collect(),
         );
+        for (id, g) in &broker.gears {
+            rack_doc.ensure_gear_in_active(id, g.assignment.client_id.as_deref());
+        }
         Ok(Self {
             snapshot_sequence: std::sync::atomic::AtomicU64::new(1),
             flow_seen: broker.clone(),
@@ -104,6 +232,10 @@ impl Runtime {
             configuring: BTreeSet::new(),
             current_setup: BTreeMap::new(),
             config_errors: BTreeMap::new(),
+            gear_meta,
+            last_midi_summaries: BTreeMap::new(),
+            rack_store,
+            rack_doc,
             broker,
             store,
             saved,
@@ -127,6 +259,19 @@ impl Runtime {
         let mut candidate = self.broker.clone();
         candidate.register_session(session, &hello.client_id)?;
         let mut saved = self.saved.clone();
+        if !is_observer_only_client(&hello.client_id) {
+            let clean_display = hello.display_name.trim();
+            if !clean_display.is_empty() && !clean_display.chars().any(char::is_control) {
+                saved
+                    .client_names
+                    .insert(hello.client_id.clone(), clean_display.to_string());
+            } else {
+                saved
+                    .client_names
+                    .entry(hello.client_id.clone())
+                    .or_insert_with(|| friendly_client_label(&hello.client_id));
+            }
+        }
         if saved.initialized_clients.insert(hello.client_id.clone()) {
             let initial: Vec<_> = candidate
                 .gears
@@ -524,22 +669,430 @@ impl Runtime {
         }
         self.commit(candidate, self.saved.clone())
     }
-    fn commit(&mut self, candidate: Broker, mut saved: SavedSettings) -> anyhow::Result<()> {
+    fn commit(&mut self, candidate: Broker, saved: SavedSettings) -> anyhow::Result<()> {
+        let meta_map = self.gear_meta.clone();
+        let rack_doc = self.rack_doc.clone();
+        self.commit_all(candidate, saved, meta_map, rack_doc, true)
+    }
+
+    fn commit_all(
+        &mut self,
+        candidate: Broker,
+        mut saved: SavedSettings,
+        meta_map: BTreeMap<String, SavedGearMeta>,
+        mut rack_doc: RackDocument,
+        sync_rack_assignments: bool,
+    ) -> anyhow::Result<()> {
         for (id, d) in &candidate.gears {
+            let meta = meta_map.get(id).cloned().unwrap_or_else(|| {
+                let mut m = SavedGearMeta::default();
+                backfill_meta_from_catalog(id, &d.profile_id, &d.name, &mut m);
+                m
+            });
             saved.gears.insert(
                 id.clone(),
                 SavedGear {
                     profile_id: d.profile_id.clone(),
                     name: d.name.clone(),
                     assignment: d.assignment.clone(),
+                    meta,
                 },
             );
         }
-        // 永続化に失敗した変更は、実行中の所有権に一切適用しない。
+        saved.gears.retain(|id, _| candidate.gears.contains_key(id));
+        if sync_rack_assignments {
+            for (id, d) in &candidate.gears {
+                rack_doc.sync_active_assignment(id, d.assignment.client_id.as_deref());
+            }
+        }
+        // 永続化に失敗した変更は、実行中の所有権・メタデータ・Rack に一切適用しない。
         self.store.save(&saved)?;
+        if let Err(err) = self.rack_store.save(&rack_doc) {
+            tracing::warn!("failed to save rack.kdl: {err}");
+        }
         self.saved = saved;
         self.broker = candidate;
+        self.gear_meta = meta_map;
+        self.rack_doc = rack_doc;
         Ok(())
+    }
+
+    /// 初回 `rack.kdl` 移行時、過去に固定 11 機種ループが作っただけの未割当・未接続ダミー項目と観測用プローブ ID を掃除する。
+    pub fn migrate_to_plug_and_entry_rack(&mut self) {
+        if self.rack_store.exists() {
+            return;
+        }
+        let assigned_clients: BTreeSet<String> = self
+            .broker
+            .gears
+            .values()
+            .filter_map(|g| g.assignment.client_id.clone())
+            .collect();
+        let mut saved = self.saved.clone();
+        let mut candidate = self.broker.clone();
+        let mut meta_map = self.gear_meta.clone();
+        let mut rack_doc = self.rack_doc.clone();
+
+        let dummy_ids: Vec<String> = candidate
+            .gears
+            .iter()
+            .filter(|(_, g)| {
+                !g.present && g.assignment.revision == 0 && g.assignment.client_id.is_none()
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &dummy_ids {
+            candidate.gears.remove(id);
+            meta_map.remove(id);
+            rack_doc.remove_gear_everywhere(id);
+        }
+        saved
+            .initialized_clients
+            .retain(|cid| assigned_clients.contains(cid) || !is_observer_only_client(cid));
+        saved
+            .client_names
+            .retain(|cid, _| assigned_clients.contains(cid) || !is_observer_only_client(cid));
+        if self
+            .commit_all(candidate, saved, meta_map, rack_doc, true)
+            .is_ok()
+        {
+            let _ = self.rack_store.save(&self.rack_doc);
+        }
+    }
+
+    /// CoreMIDI 検出・MIDI-CI プローブ結果を Plug & Entry 台帳へ反映する。
+    pub fn upsert_discovered_gear(
+        &mut self,
+        gear_id: &str,
+        identified: &IdentifiedGear,
+        present: bool,
+    ) {
+        let mut changed = false;
+        let mut candidate = self.broker.clone();
+        let mut meta_map = self.gear_meta.clone();
+        let mut rack_doc = self.rack_doc.clone();
+
+        if !candidate.gears.contains_key(gear_id) {
+            candidate.add_gear(gear_id, &identified.profile_id, present);
+            changed = true;
+        }
+        let entry = meta_map.entry(gear_id.to_string()).or_default();
+        if !entry.custom_override {
+            if entry.maker != identified.maker {
+                entry.maker = identified.maker.clone();
+                changed = true;
+            }
+            if entry.model != identified.model {
+                entry.model = identified.model.clone();
+                changed = true;
+            }
+            let kind_s = identified.kind.as_str();
+            if entry.kind != kind_s {
+                entry.kind = kind_s.to_string();
+                changed = true;
+            }
+            let caps: Vec<String> = identified
+                .capabilities
+                .iter()
+                .map(|c| c.as_str().to_string())
+                .collect();
+            if entry.capabilities != caps {
+                entry.capabilities = caps;
+                changed = true;
+            }
+        }
+        if identified.asset_id.is_some() && entry.asset_id != identified.asset_id {
+            entry.asset_id = identified.asset_id.clone();
+            changed = true;
+        }
+        if identified.usb_id.is_some() && entry.usb_id != identified.usb_id {
+            entry.usb_id = identified.usb_id.clone();
+            changed = true;
+        }
+        if identified.serial.is_some() && entry.serial != identified.serial {
+            entry.serial = identified.serial.clone();
+            changed = true;
+        }
+        if identified.firmware.is_some() && entry.firmware != identified.firmware {
+            entry.firmware = identified.firmware.clone();
+            changed = true;
+        }
+        if identified.midi_ci_pe && !entry.midi_ci_pe {
+            entry.midi_ci_pe = true;
+            changed = true;
+        }
+
+        let display_name = format_maker_model(&entry.maker, &entry.model);
+        if let Some(g) = candidate.gears.get_mut(gear_id) {
+            if g.profile_id != identified.profile_id && !entry.custom_override {
+                g.profile_id = identified.profile_id.clone();
+                changed = true;
+            }
+            if !display_name.is_empty() && g.name != display_name {
+                g.name = display_name;
+                changed = true;
+            }
+        }
+        let _ = candidate.set_present(gear_id, present);
+        if rack_doc.ensure_gear_in_active(
+            gear_id,
+            candidate
+                .gears
+                .get(gear_id)
+                .and_then(|g| g.assignment.client_id.as_deref()),
+        ) {
+            changed = true;
+        }
+        if changed {
+            let saved = self.saved.clone();
+            if self
+                .commit_all(candidate, saved, meta_map, rack_doc, true)
+                .is_err()
+            {
+                // ディスク保存が一時失敗しても実機の present 状態だけは反映する
+                let _ = self.broker.set_present(gear_id, present);
+            }
+        } else {
+            let _ = self.broker.set_present(gear_id, present);
+        }
+    }
+
+    pub fn assign_gear(&mut self, request: &AssignGear) -> anyhow::Result<()> {
+        if let Some(ref cid) = request.client_id {
+            let trimmed = cid.trim();
+            if !trimmed.is_empty() {
+                anyhow::ensure!(
+                    trimmed.len() <= 128 && !trimmed.chars().any(char::is_control),
+                    "invalid client id"
+                );
+            }
+        }
+        let mut candidate = self.broker.clone();
+        candidate.assign_to_client(
+            &request.gear_id,
+            request.client_id.as_deref(),
+            request.expected_revision,
+            request.takeover,
+        )?;
+        let mut saved = self.saved.clone();
+        if let Some(ref cid) = request.client_id {
+            let trimmed = cid.trim();
+            if !trimmed.is_empty() && !is_observer_only_client(trimmed) {
+                saved.initialized_clients.insert(trimmed.to_string());
+                saved
+                    .client_names
+                    .entry(trimmed.to_string())
+                    .or_insert_with(|| friendly_client_label(trimmed));
+            }
+        }
+        self.commit(candidate, saved)
+    }
+
+    pub fn forget_gear(&mut self, gear_id: &str) -> anyhow::Result<()> {
+        let mut candidate = self.broker.clone();
+        candidate.remove_unplugged_gear(gear_id)?;
+        let mut saved = self.saved.clone();
+        saved.gears.remove(gear_id);
+        saved.gear_setups.remove(gear_id);
+        let mut meta_map = self.gear_meta.clone();
+        meta_map.remove(gear_id);
+        let mut rack_doc = self.rack_doc.clone();
+        rack_doc.remove_gear_everywhere(gear_id);
+        self.commit_all(candidate, saved, meta_map, rack_doc, true)?;
+        self.last_midi_summaries.remove(gear_id);
+        self.driver_errors.remove(gear_id);
+        self.config_errors.remove(gear_id);
+        self.current_setup.remove(gear_id);
+        Ok(())
+    }
+
+    pub fn forget_client(&mut self, client_id: &str) -> anyhow::Result<()> {
+        let trimmed = client_id.trim();
+        anyhow::ensure!(!trimmed.is_empty(), "missing client_id");
+        anyhow::ensure!(
+            self.broker.session_for_client(trimmed).is_none(),
+            "cannot forget currently connected application"
+        );
+        let mut candidate = self.broker.clone();
+        let assigned_gears: Vec<(String, u64)> = candidate
+            .gears
+            .iter()
+            .filter(|(_, g)| g.assignment.client_id.as_deref() == Some(trimmed))
+            .map(|(id, g)| (id.clone(), g.assignment.revision))
+            .collect();
+        for (gid, rev) in assigned_gears {
+            candidate.assign_to_client(&gid, None, rev, true)?;
+        }
+        let mut saved = self.saved.clone();
+        saved.initialized_clients.remove(trimmed);
+        saved.client_names.remove(trimmed);
+        for owners in saved.gear_setups.values_mut() {
+            owners.remove(trimmed);
+        }
+        let meta_map = self.gear_meta.clone();
+        let mut rack_doc = self.rack_doc.clone();
+        rack_doc.clear_client_everywhere(trimmed);
+        self.commit_all(candidate, saved, meta_map, rack_doc, true)
+    }
+
+    pub fn update_gear_meta(&mut self, request: &UpdateGearMeta) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.broker.gears.contains_key(&request.gear_id),
+            "{}",
+            lnx_protocol::AccessError::UnknownGear
+        );
+        let maker = request.maker.trim();
+        let model = request.model.trim();
+        anyhow::ensure!(!model.is_empty(), "model must not be empty");
+        let kind = GearKind::from_id(&request.kind)
+            .ok_or_else(|| anyhow::anyhow!("unknown gear kind: {}", request.kind))?;
+
+        let mut meta_map = self.gear_meta.clone();
+        let entry = meta_map.entry(request.gear_id.clone()).or_default();
+        entry.maker = maker.to_string();
+        entry.model = model.to_string();
+        entry.kind = kind.as_str().to_string();
+        entry.capabilities = request.capabilities.clone();
+        entry.custom_override = true;
+
+        let mut candidate = self.broker.clone();
+        if let Some(g) = candidate.gears.get_mut(&request.gear_id) {
+            g.name = format_maker_model(maker, model);
+        }
+        let saved = self.saved.clone();
+        let rack_doc = self.rack_doc.clone();
+        self.commit_all(candidate, saved, meta_map, rack_doc, true)
+    }
+
+    pub fn reorder_rack(&mut self, gear_ids: &[String]) -> anyhow::Result<()> {
+        let mut candidate_rack = self.rack_doc.clone();
+        candidate_rack.reorder_active(gear_ids);
+        self.rack_store.save(&candidate_rack)?;
+        self.rack_doc = candidate_rack;
+        Ok(())
+    }
+
+    pub fn save_rack_profile(&mut self, name: &str) -> anyhow::Result<()> {
+        let order = self.ordered_gear_ids();
+        let assignments: BTreeMap<String, Option<String>> = self
+            .broker
+            .gears
+            .iter()
+            .map(|(id, g)| (id.clone(), g.assignment.client_id.clone()))
+            .collect();
+        let mut candidate_rack = self.rack_doc.clone();
+        candidate_rack.save_profile(name, &order, &assignments)?;
+        self.rack_store.save(&candidate_rack)?;
+        self.rack_doc = candidate_rack;
+        Ok(())
+    }
+
+    pub fn select_rack_profile(&mut self, name: &str) -> anyhow::Result<()> {
+        let mut candidate_rack = self.rack_doc.clone();
+        let prof = candidate_rack.select_profile(name)?;
+        let mut candidate = self.broker.clone();
+        for (gid, target) in &prof.assignments {
+            if let Some(rev) = candidate.gears.get(gid).map(|g| g.assignment.revision) {
+                candidate.assign_to_client(gid, target.as_deref(), rev, true)?;
+            }
+        }
+        let saved = self.saved.clone();
+        let meta_map = self.gear_meta.clone();
+        self.commit_all(candidate, saved, meta_map, candidate_rack, false)?;
+        Ok(())
+    }
+
+    pub fn delete_rack_profile(&mut self, name: &str) -> anyhow::Result<()> {
+        let mut candidate_rack = self.rack_doc.clone();
+        candidate_rack.delete_profile(name)?;
+        self.rack_store.save(&candidate_rack)?;
+        self.rack_doc = candidate_rack;
+        Ok(())
+    }
+
+    pub fn ordered_gear_ids(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for id in self.rack_doc.active_order() {
+            if self.broker.gears.contains_key(&id) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        for id in self.broker.gears.keys() {
+            if !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        out
+    }
+
+    pub fn rack_view(&self) -> RackView {
+        RackView {
+            active_profile: self.rack_doc.active_profile.clone(),
+            profiles: self.rack_doc.profile_names(),
+            order: self.ordered_gear_ids(),
+        }
+    }
+
+    pub fn client_entries(&self) -> Vec<ClientEntry> {
+        let mut all_ids = BTreeSet::new();
+        let mut live_ids = BTreeSet::new();
+        for cid in &self.saved.initialized_clients {
+            if !is_observer_only_client(cid) {
+                all_ids.insert(cid.clone());
+            }
+        }
+        for cid in self.saved.client_names.keys() {
+            if !is_observer_only_client(cid) {
+                all_ids.insert(cid.clone());
+            }
+        }
+        for g in self.broker.gears.values() {
+            if let Some(ref cid) = g.assignment.client_id {
+                all_ids.insert(cid.clone());
+            }
+        }
+        for cid in &all_ids {
+            if self.broker.session_for_client(cid).is_some() {
+                live_ids.insert(cid.clone());
+            }
+        }
+        for sess_cid in self.session_names.values() {
+            if !is_observer_only_client(sess_cid)
+                && self.broker.session_for_client(sess_cid).is_some()
+            {
+                all_ids.insert(sess_cid.clone());
+                live_ids.insert(sess_cid.clone());
+            }
+        }
+
+        let mut entries: Vec<ClientEntry> = all_ids
+            .into_iter()
+            .map(|cid| {
+                let connected = live_ids.contains(&cid);
+                let display_name = self
+                    .saved
+                    .client_names
+                    .get(&cid)
+                    .cloned()
+                    .unwrap_or_else(|| friendly_client_label(&cid));
+                ClientEntry {
+                    client_id: cid,
+                    display_name,
+                    connected,
+                }
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            b.connected
+                .cmp(&a.connected)
+                .then_with(|| {
+                    a.display_name
+                        .to_ascii_lowercase()
+                        .cmp(&b.display_name.to_ascii_lowercase())
+                })
+                .then_with(|| a.client_id.cmp(&b.client_id))
+        });
+        entries
     }
     pub fn native_requested(&self, session: &str) -> bool {
         self.native_sessions.get(session) == Some(&true)
@@ -735,6 +1288,7 @@ mod tests {
                 revision,
                 expected: false,
             },
+            meta: Default::default(),
         };
         SettingsStore::new(dir.path())
             .save(&SavedSettings {
@@ -753,6 +1307,7 @@ mod tests {
                 ]
                 .into(),
                 initialized_clients: Default::default(),
+                client_names: Default::default(),
                 gear_setups: Default::default(),
             })
             .unwrap();

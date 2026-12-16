@@ -28,7 +28,7 @@ struct L10nAndStandaloneTests {
         for lang in AppLanguage.allCases {
             #expect(!L10n.connectingStatus(.idle, target: nil, in: lang).isEmpty)
             #expect(!L10n.pairWithMacButton(lang).isEmpty)
-            #expect(!L10n.exploreGearDeskButton(count: 11, in: lang).isEmpty)
+            #expect(!L10n.exploreGearRackButton(count: 11, in: lang).isEmpty)
         }
     }
 
@@ -62,7 +62,7 @@ struct L10nAndStandaloneTests {
                     #expect(!note.contains("模型なし") && !note.contains("接続していません"))
                 }
             }
-            #expect(DeskGearLiveState.waiting(assignedTo: "ladyland").badgeText(in: lang) != "ladyland 待")
+            #expect(RackUnitLiveState.waiting(assignedTo: "ladyland").badgeText(in: lang) != "ladyland 待")
         }
     }
     #endif

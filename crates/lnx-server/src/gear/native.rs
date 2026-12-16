@@ -2,24 +2,35 @@
 use crate::console::ConsoleHub;
 use crate::gear::trace;
 use crate::gear::{
-    inventory::{self, DevicePorts, Port},
+    inventory::{self, DevicePorts, PhysicalDeviceInfo, Port},
     io_fence::{InFlight, IoFence, OutputRequest, OutputSink},
     midi_stream::MidiStream,
     runtime::{NativeBinding, Runtime},
 };
+use core_foundation::base::TCFType;
+use core_foundation::string::CFString;
+use core_foundation_sys::string::CFStringRef;
 use coremidi::{
-    Client, InputPort, OutputPort, PacketBuffer, Source, VirtualDestination, VirtualSource,
+    Client, Destinations, InputPort, OutputPort, PacketBuffer, Source, VirtualDestination,
+    VirtualSource,
+};
+use lnx_gear::midi_identify::{
+    MidiCiEvent, ProbedIdentity, build_identity_request, build_midi_ci_discovery,
+    build_midi_ci_get_device_info, parse_identity_reply, parse_midi_ci_event,
 };
 use lnx_protocol::{Lease, Phase, wire::NativePorts};
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, mpsc},
     thread,
+    time::{Duration, Instant},
 };
 
 type Shared = Arc<Mutex<Runtime>>;
 type Finalizers = Arc<Mutex<BTreeMap<u32, Vec<u8>>>>;
+type MidiSummaryCache = Arc<Mutex<BTreeMap<String, String>>>;
+type ProbeCache = Arc<Mutex<BTreeMap<u32, ProbedIdentity>>>;
 
 fn os<T>(result: Result<T, i32>) -> anyhow::Result<T> {
     result.map_err(|status| anyhow::anyhow!("CoreMIDI status {status}"))
@@ -34,7 +45,38 @@ fn raw_endpoint(uid: u32) -> anyhow::Result<u32> {
         }
     })
 }
-fn physical_device(uid: u32) -> Option<u32> {
+fn midi_device_int_prop(device: u32, key: &str) -> Option<i32> {
+    let cf_key = CFString::new(key);
+    let mut val: i32 = 0;
+    let status = unsafe {
+        coremidi_sys::MIDIObjectGetIntegerProperty(
+            device,
+            cf_key.as_concrete_TypeRef() as CFStringRef,
+            &mut val,
+        )
+    };
+    (status == 0).then_some(val)
+}
+
+fn midi_device_str_prop(device: u32, key: &str) -> Option<String> {
+    let cf_key = CFString::new(key);
+    let mut raw: CFStringRef = std::ptr::null();
+    let status = unsafe {
+        coremidi_sys::MIDIObjectGetStringProperty(
+            device,
+            cf_key.as_concrete_TypeRef() as CFStringRef,
+            &mut raw,
+        )
+    };
+    if status != 0 || raw.is_null() {
+        return None;
+    }
+    let s = unsafe { CFString::wrap_under_create_rule(raw.cast()) }.to_string();
+    let trimmed = s.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+fn physical_device_with_info(uid: u32) -> Option<(u32, PhysicalDeviceInfo)> {
     let endpoint = raw_endpoint(uid).ok()?;
     let mut entity = 0;
     let mut device = 0;
@@ -55,17 +97,46 @@ fn physical_device(uid: u32) -> Option<u32> {
             return None;
         }
     }
-    Some(id as u32)
+    let phys_id = id as u32;
+    let vp_u32 = midi_device_int_prop(device, "USBVendorProduct")
+        .map(|v| v as u32)
+        .unwrap_or(0);
+    let usb_vid_pid = if vp_u32 != 0 {
+        Some((((vp_u32 >> 16) & 0xFFFF) as u16, (vp_u32 & 0xFFFF) as u16))
+    } else {
+        None
+    };
+    let usb_location_id = midi_device_int_prop(device, "USBLocationID")
+        .map(|v| v as u32)
+        .unwrap_or(0);
+    let info = PhysicalDeviceInfo {
+        usb_vid_pid,
+        usb_location_id,
+        serial_number: midi_device_str_prop(device, "SerialNumber"),
+        manufacturer: midi_device_str_prop(device, "manufacturer"),
+        device_model: midi_device_str_prop(device, "model"),
+        device_name: midi_device_str_prop(device, "name"),
+    };
+    Some((phys_id, info))
 }
+
 pub fn discover() -> BTreeMap<String, DevicePorts> {
+    discover_with_probes(&BTreeMap::new())
+}
+
+pub fn discover_with_probes(
+    probes: &BTreeMap<u32, ProbedIdentity>,
+) -> BTreeMap<String, DevicePorts> {
     let mut ports = Vec::new();
+    let mut devices = BTreeMap::new();
     for source in coremidi::Sources {
         if source.get_property_boolean("offline").unwrap_or(false) {
             continue;
         }
         if let Some(uid) = source.unique_id()
-            && let Some(device) = physical_device(uid)
+            && let Some((device, info)) = physical_device_with_info(uid)
         {
+            devices.entry(device).or_insert(info);
             ports.push(Port {
                 uid,
                 physical_device: device,
@@ -79,8 +150,9 @@ pub fn discover() -> BTreeMap<String, DevicePorts> {
             continue;
         }
         if let Some(uid) = destination.unique_id()
-            && let Some(device) = physical_device(uid)
+            && let Some((device, info)) = physical_device_with_info(uid)
         {
+            devices.entry(device).or_insert(info);
             ports.push(Port {
                 uid,
                 physical_device: device,
@@ -89,7 +161,167 @@ pub fn discover() -> BTreeMap<String, DevicePorts> {
             });
         }
     }
-    inventory::inventory(&ports)
+    inventory::discover_connected(&ports, &devices, probes)
+}
+
+fn format_midi_activity_summary(bytes: &[u8]) -> Option<String> {
+    let &status = bytes.first()?;
+    if !(0x80..0xF8).contains(&status) {
+        return None;
+    }
+    let ch = (status & 0x0F) + 1;
+    match status & 0xF0 {
+        0x90 if bytes.len() >= 3 && bytes[2] > 0 => {
+            Some(format!("Note {} vel {} (ch {ch})", bytes[1], bytes[2]))
+        }
+        0x80 | 0x90 if bytes.len() >= 3 => Some(format!("Note {} off (ch {ch})", bytes[1])),
+        0xB0 if bytes.len() >= 3 => Some(format!("CC {} = {} (ch {ch})", bytes[1], bytes[2])),
+        0xC0 if bytes.len() >= 2 => Some(format!("PC {} (ch {ch})", bytes[1] + 1)),
+        0xE0 if bytes.len() >= 3 => {
+            let bend = (((bytes[2] as i32) << 7) | (bytes[1] as i32)) - 8192;
+            Some(format!("Pitch {bend:+} (ch {ch})"))
+        }
+        0xA0 if bytes.len() >= 3 => Some(format!("PolyAT {} = {} (ch {ch})", bytes[1], bytes[2])),
+        0xD0 if bytes.len() >= 2 => Some(format!("Aftertouch {} (ch {ch})", bytes[1])),
+        0xF0 => Some(format!("SysEx ({} B)", bytes.len())),
+        _ => None,
+    }
+}
+
+fn record_midi_summary_nonblocking(cache: &MidiSummaryCache, gear_id: &str, bytes: &[u8]) {
+    if let Some(summary) = format_midi_activity_summary(bytes)
+        && let Ok(mut guard) = cache.try_lock()
+    {
+        guard.insert(gear_id.to_string(), summary);
+    }
+}
+
+fn is_gear_idle_for_probe(r: &Runtime, gear_id: &str) -> bool {
+    !r.configuring.contains(gear_id)
+        && r.broker
+            .gears
+            .get(gear_id)
+            .is_some_and(|g| g.phase == Phase::Off && g.lease.is_none())
+}
+
+fn runtime_gear_is_idle(runtime: &Shared, gear_id: &str) -> bool {
+    runtime
+        .lock()
+        .map(|r| is_gear_idle_for_probe(&r, gear_id))
+        .unwrap_or(false)
+}
+
+/// 誰も排他 Lease しておらず設定中でもない初回物理検出時だけ、短時間・非侵襲で Identity Request と MIDI-CI Discovery/DeviceInfo を問い合わせる。
+fn spawn_idle_identify_probe(
+    phys_id: u32,
+    gear_id: String,
+    in_uid: u32,
+    out_uid: u32,
+    runtime: Shared,
+    probe_cache: ProbeCache,
+) {
+    let _ = thread::Builder::new()
+        .name(format!("lnx-probe-{phys_id}"))
+        .spawn(move || {
+            if !runtime_gear_is_idle(&runtime, &gear_id) {
+                return;
+            }
+            let Ok(client) = Client::new("Lnx identify") else {
+                return;
+            };
+            let Ok(out_port) = client.output_port("Lnx identify out") else {
+                return;
+            };
+            let Some(source) = Source::from_unique_id(in_uid) else {
+                return;
+            };
+            let Some(dest) = Destinations
+                .into_iter()
+                .find(|d| d.unique_id() == Some(out_uid))
+            else {
+                return;
+            };
+
+            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let stream = Mutex::new(MidiStream::default());
+            let Ok(in_port) = client.input_port("Lnx identify in", move |packets| {
+                if let Ok(mut guard) = stream.lock() {
+                    for pkt in packets.iter() {
+                        if let Ok(msgs) = guard.push(pkt.data()) {
+                            for m in msgs {
+                                if m.first() == Some(&0xF0) {
+                                    let _ = tx.send(m);
+                                }
+                            }
+                        }
+                    }
+                }
+            }) else {
+                return;
+            };
+            if in_port.connect_source(&source).is_err() {
+                return;
+            }
+
+            if !runtime_gear_is_idle(&runtime, &gear_id) {
+                return;
+            }
+            let our_muid: u32 = 0x04C4_E580 ^ (phys_id & 0x0000_FFFF);
+            let id_req = build_identity_request();
+            let ci_req = build_midi_ci_discovery(our_muid);
+            let _ = out_port.send(&dest, &PacketBuffer::new(0, &id_req));
+            let _ = out_port.send(&dest, &PacketBuffer::new(0, &ci_req));
+
+            let mut result = ProbedIdentity::default();
+            let mut pe_requested = false;
+            let mut deadline = Instant::now() + Duration::from_millis(240);
+            while Instant::now() < deadline {
+                let wait = deadline.saturating_duration_since(Instant::now());
+                let Ok(msg) = rx.recv_timeout(wait) else {
+                    break;
+                };
+                if let Some(id) = parse_identity_reply(&msg) {
+                    result.sysex = Some(id);
+                }
+                if let Some(ev) = parse_midi_ci_event(&msg) {
+                    match ev {
+                        MidiCiEvent::DiscoveryReply {
+                            source_muid,
+                            identity,
+                            supports_property_exchange,
+                        } => {
+                            result.midi_ci_muid = Some(source_muid);
+                            result.supports_property_exchange = supports_property_exchange;
+                            if result.sysex.is_none() {
+                                result.sysex = Some(identity);
+                            }
+                            if supports_property_exchange && !pe_requested {
+                                pe_requested = true;
+                                if !runtime_gear_is_idle(&runtime, &gear_id) {
+                                    break;
+                                }
+                                let pe_get =
+                                    build_midi_ci_get_device_info(our_muid, source_muid, 1);
+                                let _ = out_port.send(&dest, &PacketBuffer::new(0, &pe_get));
+                                deadline = Instant::now() + Duration::from_millis(220);
+                            }
+                        }
+                        MidiCiEvent::DeviceInfoReply { info, .. } => {
+                            result.device_info = Some(info);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (result.sysex.is_some()
+                || result.midi_ci_muid.is_some()
+                || result.device_info.is_some())
+                && let Ok(mut guard) = probe_cache.lock()
+            {
+                guard.insert(phys_id, result);
+            }
+        });
 }
 
 struct SysExSend {
@@ -241,6 +473,7 @@ impl NativeBridge {
         gear_id: &str,
         lease: Lease,
         ports: &[Port],
+        midi_summaries: MidiSummaryCache,
     ) -> anyhow::Result<Self> {
         let client_id = runtime
             .lock()
@@ -300,6 +533,8 @@ impl NativeBridge {
                 let input_fence = bridge.fence.clone();
                 let input_client = client_id.clone();
                 let input_port_name = port.name.clone();
+                let summary_cache = Arc::clone(&midi_summaries);
+                let summary_gear_id = gear_id.to_string();
                 let input = os(bridge
                     .client
                     .input_port("Lnx physical input", move |packets| {
@@ -323,6 +558,13 @@ impl NativeBridge {
                             },
                             Err(_) => Cow::Borrowed("DROP no lease"),
                         };
+                        for packet in packets.iter() {
+                            record_midi_summary_nonblocking(
+                                &summary_cache,
+                                &summary_gear_id,
+                                packet.data(),
+                            );
+                        }
                         if trace::enabled() {
                             for packet in packets.iter().filter(|p| trace::keep(p.data())) {
                                 trace::port_line(
@@ -529,7 +771,12 @@ fn select_surface_ports(ports: &[Port], input: bool) -> Vec<Port> {
 }
 
 impl SurfaceMirror {
-    fn open(console: Arc<ConsoleHub>, gear_id: &str, ports: &[Port]) -> anyhow::Result<Self> {
+    fn open(
+        console: Arc<ConsoleHub>,
+        gear_id: &str,
+        ports: &[Port],
+        midi_summaries: MidiSummaryCache,
+    ) -> anyhow::Result<Self> {
         let client = os(Client::new("Lnx surface"))?;
         let output = os(client.output_port("Lnx surface output"))?;
         let out_uids: Vec<u32> = select_surface_ports(ports, false)
@@ -562,12 +809,14 @@ impl SurfaceMirror {
             if let Some(source) = Source::from_unique_id(port.uid) {
                 let hub = Arc::clone(&console);
                 let gid = gear_id.to_string();
+                let summary_cache = Arc::clone(&midi_summaries);
                 let stream = Mutex::new(MidiStream::default());
                 let input = os(client.input_port("Lnx surface input", move |packets| {
                     let mut guard = stream.lock().expect("surface midi stream poisoned");
                     for packet in packets.iter() {
                         if let Ok(msgs) = guard.push(packet.data()) {
                             for msg in msgs {
+                                record_midi_summary_nonblocking(&summary_cache, &gid, &msg);
                                 hub.observe_hardware_midi(&gid, &msg);
                             }
                         }
@@ -594,6 +843,9 @@ pub struct NativeRuntime {
     bridges: BTreeMap<String, NativeBridge>,
     surface_mirrors: Arc<Mutex<BTreeMap<String, SurfaceMirror>>>,
     inventory: BTreeMap<String, DevicePorts>,
+    midi_summaries: MidiSummaryCache,
+    probe_cache: ProbeCache,
+    probed_attempted: BTreeSet<u32>,
 }
 impl Drop for NativeRuntime {
     fn drop(&mut self) {
@@ -646,13 +898,34 @@ impl NativeRuntime {
             bridges: BTreeMap::new(),
             surface_mirrors,
             inventory: BTreeMap::new(),
+            midi_summaries: Arc::new(Mutex::new(BTreeMap::new())),
+            probe_cache: Arc::new(Mutex::new(BTreeMap::new())),
+            probed_attempted: BTreeSet::new(),
         }
     }
     /// service の control loop と別 thread で呼ぶ。CoreMIDI open/close は mutex 外。
     pub fn poll(&mut self) {
-        let found = discover();
+        let probes_snapshot = self
+            .probe_cache
+            .lock()
+            .expect("probe_cache poisoned")
+            .clone();
+        let found = discover_with_probes(&probes_snapshot);
+        let active_phys: BTreeSet<u32> = found.values().filter_map(|d| d.physical_device).collect();
+        self.probed_attempted
+            .retain(|uid| active_phys.contains(uid));
+        if let Ok(mut guard) = self.probe_cache.lock() {
+            guard.retain(|uid, _| active_phys.contains(uid));
+        }
+
+        let mut to_probe: Vec<(u32, String, u32, u32)> = Vec::new();
         {
             let mut r = self.runtime.lock().expect("runtime mutex poisoned");
+            if let Ok(mut summaries) = self.midi_summaries.try_lock() {
+                for (gid, text) in std::mem::take(&mut *summaries) {
+                    r.last_midi_summaries.insert(gid, text);
+                }
+            }
             let disappeared: Vec<_> = r
                 .broker
                 .gears
@@ -664,16 +937,40 @@ impl NativeRuntime {
                 let _ = r.broker.set_present(&id, false);
                 r.driver_errors.remove(&id);
             }
-            for (id, device) in &found {
-                if !r.broker.gears.contains_key(id) {
-                    r.broker.add_gear(id, "generic", false);
-                    r.broker.gears.get_mut(id).expect("discovered device").name = device
-                        .ports
-                        .first()
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| id.clone());
+            // DIN-5 等で Stage 2 SysEx 応答により一時的な未割当 ID からカタログ正規 ID へ昇格した場合、古い未割当 ID を掃除する
+            let prev_phys_ids: BTreeMap<u32, String> = self
+                .inventory
+                .iter()
+                .filter_map(|(old_id, d)| d.physical_device.map(|p| (p, old_id.clone())))
+                .collect();
+            for (new_id, device) in &found {
+                if let Some(phys_id) = device.physical_device
+                    && let Some(old_id) = prev_phys_ids.get(&phys_id)
+                    && old_id != new_id
+                    && !found.contains_key(old_id)
+                    && r.broker.gears.get(old_id).is_some_and(|g| {
+                        !g.present
+                            && g.lease.is_none()
+                            && g.assignment.revision == 0
+                            && g.assignment.client_id.is_none()
+                    })
+                {
+                    let _ = r.forget_gear(old_id);
                 }
-                if self.inventory.get(id) != Some(device) {
+            }
+            for (id, device) in &found {
+                if let Some(ref identified) = device.identified {
+                    r.upsert_discovered_gear(id, identified, !device.ports.is_empty());
+                } else if !r.broker.gears.contains_key(id) {
+                    r.broker.add_gear(id, "generic", !device.ports.is_empty());
+                }
+                // 識別メタデータ (firmware / model 等) の更新だけで Active な bridge / lease を切断しないよう、
+                // 物理ポート構成または transport error が変わったときだけ再接続させる。
+                let transport_changed = self
+                    .inventory
+                    .get(id)
+                    .is_none_or(|prev| prev.ports != device.ports || prev.error != device.error);
+                if transport_changed {
                     if self.bridges.contains_key(id) {
                         let _ = r.broker.set_present(id, false);
                     }
@@ -684,7 +981,30 @@ impl NativeRuntime {
                     }
                 }
                 let _ = r.broker.set_present(id, !device.ports.is_empty());
+
+                // 未 Lease（Phase::Off）かつ設定中でもない初回検出の物理デバイスのみ 1 ショットで Identity / MIDI-CI プローブを投げる
+                if let Some(phys_id) = device.physical_device
+                    && !self.probed_attempted.contains(&phys_id)
+                    && is_gear_idle_for_probe(&r, id)
+                {
+                    let in_uid = device.ports.iter().find(|p| p.input).map(|p| p.uid);
+                    let out_uid = device.ports.iter().find(|p| !p.input).map(|p| p.uid);
+                    if let (Some(in_u), Some(out_u)) = (in_uid, out_uid) {
+                        self.probed_attempted.insert(phys_id);
+                        to_probe.push((phys_id, id.clone(), in_u, out_u));
+                    }
+                }
             }
+        }
+        for (phys_id, gid, in_u, out_u) in to_probe {
+            spawn_idle_identify_probe(
+                phys_id,
+                gid,
+                in_u,
+                out_u,
+                Arc::clone(&self.runtime),
+                Arc::clone(&self.probe_cache),
+            );
         }
         self.inventory = found;
         let states: Vec<_> = self
@@ -761,6 +1081,7 @@ impl NativeRuntime {
                     &state.gear_id,
                     lease.clone(),
                     &device.ports,
+                    Arc::clone(&self.midi_summaries),
                 ) {
                     Ok(bridge) => {
                         {
@@ -831,7 +1152,12 @@ impl NativeRuntime {
                         .expect("surface_mirrors poisoned")
                         .contains_key(&gid);
                     if !already_open
-                        && let Ok(mirror) = SurfaceMirror::open(Arc::clone(hub), &gid, &ports)
+                        && let Ok(mirror) = SurfaceMirror::open(
+                            Arc::clone(hub),
+                            &gid,
+                            &ports,
+                            Arc::clone(&self.midi_summaries),
+                        )
                     {
                         self.surface_mirrors
                             .lock()

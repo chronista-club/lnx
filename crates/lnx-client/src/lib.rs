@@ -173,6 +173,59 @@ impl Client {
         self.request("Quiesced", request).await
     }
 
+    pub async fn assign_gear(&self, request: &AssignGear) -> anyhow::Result<Snapshot> {
+        self.request("AssignGear", request).await
+    }
+
+    pub async fn forget_gear(&self, gear_id: impl Into<String>) -> anyhow::Result<Snapshot> {
+        self.request(
+            "ForgetGear",
+            &ForgetGear {
+                gear_id: gear_id.into(),
+            },
+        )
+        .await
+    }
+
+    pub async fn forget_client(&self, client_id: impl Into<String>) -> anyhow::Result<Snapshot> {
+        self.request(
+            "ForgetClient",
+            &ForgetClient {
+                client_id: client_id.into(),
+            },
+        )
+        .await
+    }
+
+    pub async fn update_gear_meta(&self, request: &UpdateGearMeta) -> anyhow::Result<Snapshot> {
+        self.request("UpdateGearMeta", request).await
+    }
+
+    pub async fn reorder_rack(&self, gear_ids: Vec<String>) -> anyhow::Result<Snapshot> {
+        self.request("ReorderRack", &ReorderRack { gear_ids }).await
+    }
+
+    pub async fn save_rack_profile(&self, name: impl Into<String>) -> anyhow::Result<Snapshot> {
+        self.request("SaveRackProfile", &SaveRackProfile { name: name.into() })
+            .await
+    }
+
+    pub async fn select_rack_profile(&self, name: impl Into<String>) -> anyhow::Result<Snapshot> {
+        self.request(
+            "SelectRackProfile",
+            &SelectRackProfile { name: name.into() },
+        )
+        .await
+    }
+
+    pub async fn delete_rack_profile(&self, name: impl Into<String>) -> anyhow::Result<Snapshot> {
+        self.request(
+            "DeleteRackProfile",
+            &DeleteRackProfile { name: name.into() },
+        )
+        .await
+    }
+
     pub async fn recv_event(&self) -> anyhow::Result<Event> {
         let message = self.channel.recv().await?;
         Ok(serde_json::from_value(message.payload_as_value()?)?)

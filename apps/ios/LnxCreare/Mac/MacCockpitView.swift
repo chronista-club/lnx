@@ -1,11 +1,12 @@
 #if os(macOS)
 import AppKit
+import LnxClient
 import SwiftUI
 
-/// Mac 版 lnx creare のメイン画面 — オールインワン・コクピット（A案）
+/// Mac 版 Lnx Create のメイン画面 — 統一 Rack コクピット（spec 05 / design 07）
 /// 上部: サーバ稼働・heartbeat・KPI・操作バー
-/// 中央左: Gear ステータス一覧（接続・担当・holder・phase・SETUP）
-/// 中央右: Desk ミニマップ（実寸配置 + ライブ状態投影） & 場のサーバ（Registry）
+/// 中央左: Main Rack（1U → 2U〜4U インライン展開モジュール） + 折りたたみ Offline Bay
+/// 中央右: 接続アプリ & 履歴整理（Clients） + 場のサーバ（Stage Registry）
 /// 下部: 折りたたみ可能な Live Dock（流れログ / MIDI トレース）
 struct MacCockpitView: View {
     let server: ServerMenuModel
@@ -14,8 +15,13 @@ struct MacCockpitView: View {
     let updater: AppUpdater
 
     private var langSettings: LanguageSettings { .shared }
-    @State private var selectedDeskName = "home"
-    @State private var selectedGearID: String?
+    @State private var expandedGearIDs: Set<String> = []
+    @State private var offlineBayExpanded = false
+    @State private var newProfileName = ""
+    @State private var editingGearID: String?
+    @State private var editMaker = ""
+    @State private var editModel = ""
+    @State private var editKind = "custom"
     @State private var offeringPairing = false
     @State private var showingSurfaceConsole = false
     @State private var showingDemoGear = false
@@ -38,6 +44,21 @@ struct MacCockpitView: View {
         return server.gearSummary
     }
 
+    private var effectiveClients: [ClientEntry] {
+        if isUsingDemoGear {
+            return [
+                ClientEntry(clientID: "ladyland", displayName: "Ladyland", connected: true),
+                ClientEntry(clientID: "vantage-point", displayName: "Vantage Point", connected: true),
+                ClientEntry(clientID: "darknight", displayName: "DarkNight", connected: false),
+            ]
+        }
+        return server.clients
+    }
+
+    private var partition: RackPartition {
+        partitionRackUnits(rows: effectiveGearRows, rackOrder: server.rackView.order)
+    }
+
     private var header: CockpitHeaderSnapshot {
         CockpitHeaderSnapshot.make(
             phase: server.phase,
@@ -50,27 +71,20 @@ struct MacCockpitView: View {
         )
     }
 
-    private var currentDesk: DeskLayout {
-        DeskPresets.all.first { $0.name == selectedDeskName } ?? DeskPresets.home
-    }
-
-    private var deskTiles: [DeskGearTile] {
-        deskGearTiles(desk: currentDesk, rows: effectiveGearRows)
-    }
-
     var body: some View {
         VStack(spacing: 12) {
             topBar
             bannerStrip
             GeometryReader { geo in
-                let leftWidth = max(536, (geo.size.width - 12) * 0.58)
+                let leftWidth = max(600, (geo.size.width - 12) * 0.68)
                 HStack(alignment: .top, spacing: 12) {
-                    gearStatusCard
+                    rackCard
                         .frame(width: leftWidth)
                         .frame(maxHeight: .infinity)
                     VStack(spacing: 12) {
-                        deskMinimapCard
+                        clientsCard
                         registryCard
+                        Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -91,6 +105,11 @@ struct MacCockpitView: View {
             }
             .frame(minWidth: 940, minHeight: 600)
             .preferredColorScheme(.dark)
+        }
+        .onChange(of: server.pendingTakeover) { _, prompt in
+            if let gid = prompt?.gearID {
+                expandedGearIDs.insert(gid)
+            }
         }
         .onAppear { logs.tail.start() }
         .onDisappear { logs.tail.stop() }
@@ -160,9 +179,9 @@ struct MacCockpitView: View {
     private func kpiStrip(_ snap: CockpitHeaderSnapshot) -> some View {
         HStack(spacing: 8) {
             kpiPill(
-                title: L10n.tr(lang, en: "Connected", ja: "接続", de: "Verbunden"),
-                value: L10n.tr(lang, en: "\(snap.presentCount)", ja: "\(snap.presentCount) 台", de: "\(snap.presentCount)"),
-                tint: .white.opacity(0.85)
+                title: L10n.tr(lang, en: "Mounted", ja: "Rack 接続", de: "Im Rack"),
+                value: L10n.tr(lang, en: "\(snap.presentCount)U", ja: "\(snap.presentCount) 台", de: "\(snap.presentCount)U"),
+                tint: .white.opacity(0.88)
             )
             HStack(spacing: 5) {
                 Text(L10n.tr(lang, en: "Active", ja: "使用中", de: "Aktiv"))
@@ -390,29 +409,84 @@ struct MacCockpitView: View {
         return out
     }
 
-    // MARK: - Left Pane: Gear Status
+    // MARK: - Main Left Pane: Unified Studio Rack (1U -> 2U..4U) + Offline Bay
 
-    private var gearStatusCard: some View {
-        let rows = effectiveGearRows
-        let summary = effectiveSummary
+    private var rackCard: some View {
+        let part = partition
+        let profiles = server.rackView.profiles.isEmpty ? ["default"] : server.rackView.profiles
+        let activeProf = server.rackView.activeProfile.isEmpty ? "default" : server.rackView.activeProfile
+
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Icon.view(.waveform, size: 15)
                     .foregroundStyle(Color.accentColor)
-                Text(L10n.tr(lang, en: "Gear Status", ja: "Gear ステータス", de: "Gerätestatus"))
+                Text(L10n.tr(lang, en: "Main Rack", ja: "Main Rack", de: "Main Rack"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Text(
                     L10n.tr(
                         lang,
-                        en: "\(summary.present) / \(rows.count) connected",
-                        ja: "\(summary.present) / \(rows.count) 接続",
-                        de: "\(summary.present) / \(rows.count) verbunden"
+                        en: "\(part.mainRack.count)U mounted",
+                        ja: "\(part.mainRack.count) 台マウント中",
+                        de: "\(part.mainRack.count)U montiert"
                     )
                 )
                 .font(.caption.monospaced())
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.white.opacity(0.55))
+
                 Spacer()
+
+                // Rack Profile Selector & Save
+                Menu {
+                    ForEach(profiles, id: \.self) { prof in
+                        Button {
+                            Task { await server.selectRackProfile(prof) }
+                        } label: {
+                            Text(prof == activeProf ? "✓ \(prof)" : prof)
+                        }
+                    }
+                    if activeProf != "default" {
+                        Divider()
+                        Button(role: .destructive) {
+                            Task { await server.deleteRackProfile(activeProf) }
+                        } label: {
+                            Text(L10n.tr(lang, en: "Delete Profile “\(activeProf)”", ja: "プロファイル「\(activeProf)」を削除", de: "Profil „\(activeProf)“ löschen"))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.tr(lang, en: "Profile: \(activeProf)", ja: "Profile: \(activeProf)", de: "Profil: \(activeProf)"))
+                            .font(.caption.monospaced().weight(.medium))
+                    }
+                }
+                .menuStyle(.borderedButton)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(!server.phase.isRunning || isUsingDemoGear)
+
+                HStack(spacing: 4) {
+                    TextField(
+                        L10n.tr(lang, en: "Save profile…", ja: "名前を付けて保存…", de: "Profil speichern…"),
+                        text: $newProfileName
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .frame(width: 128)
+                    .onSubmit {
+                        let name = newProfileName
+                        newProfileName = ""
+                        Task { await server.saveRackProfile(name) }
+                    }
+                    Button(L10n.tr(lang, en: "Save", ja: "保存", de: "Speichern")) {
+                        let name = newProfileName
+                        newProfileName = ""
+                        Task { await server.saveRackProfile(name) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !server.phase.isRunning || isUsingDemoGear)
+                }
+
                 if server.gearRows.isEmpty {
                     Button {
                         showingDemoGear.toggle()
@@ -424,312 +498,677 @@ struct MacCockpitView: View {
                     .controlSize(.mini)
                     .accessibilityIdentifier("cockpit.demoToggle")
                 }
-                if let selectedGearID {
-                    Button {
-                        self.selectedGearID = nil
-                    } label: {
-                        Text(L10n.tr(lang, en: "Selected: \(selectedGearID) ×", ja: "選択中: \(selectedGearID) ×", de: "Auswahl: \(selectedGearID) ×"))
-                            .font(.caption2.monospaced())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.25), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
 
             Divider().overlay(Color.white.opacity(0.08))
 
-            if rows.isEmpty {
-                VStack(spacing: 12) {
-                    Spacer()
-                    Text(
-                        server.phase.isRunning
-                            ? L10n.tr(
-                                lang,
-                                en: "Waiting for MIDI / USB-Serial gear snapshot…",
-                                ja: "Gear の情報を待っています…",
-                                de: "Warte auf MIDI- / USB-Seriell-Gerätedaten…"
-                            )
-                            : L10n.tr(
-                                lang,
-                                en: "Start the bundled lnx server above to detect MIDI & USB-Serial gear, or preview a sample studio setup.",
-                                ja: "上の「開始」で lnx サーバを起動すると機材を自動検出します（実機なしでも下のボタンでデモ表示できます）",
-                                de: "Starten Sie oben den lnx-Server zur Geräteerkennung oder öffnen Sie die Demo-Vorschau."
-                            )
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.60))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-
-                    Button {
-                        showingDemoGear = true
-                    } label: {
-                        Text(L10n.demoPreviewToggle(isOn: false, in: lang))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if part.mainRack.isEmpty && part.offlineBay.isEmpty {
+                emptyRackPlaceholder
             } else {
-                gearTableHeader
-                Divider().overlay(Color.white.opacity(0.08))
                 ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(rows) { row in
-                            gearRowView(row)
-                        }
-                    }
-                    .padding(6)
-                }
-            }
-        }
-        .background(cockpitCardBackground)
-    }
-
-    private var gearTableHeader: some View {
-        HStack(spacing: 8) {
-            Text("Gear")
-                .frame(minWidth: 116, maxWidth: .infinity, alignment: .leading)
-            Text(L10n.tr(lang, en: "Assigned", ja: "担当", de: "Zugewiesen"))
-                .frame(width: 72, alignment: .leading)
-            Text(L10n.tr(lang, en: "Lease", ja: "使用権", de: "Lease"))
-                .frame(width: 72, alignment: .leading)
-            Text("phase")
-                .frame(width: 82, alignment: .leading)
-            Text(L10n.tr(lang, en: "Status / Setup", ja: "状態 / SETUP", de: "Status / Setup"))
-                .frame(width: 124, alignment: .leading)
-        }
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(.white.opacity(0.45))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-    }
-
-    private func gearRowView(_ row: GearRow) -> some View {
-        let isSelected = selectedGearID == row.id
-        let isPresent = row.presence == "挿さっている"
-        return HStack(spacing: 8) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(isPresent ? gearPhaseColor(gearPhaseTone(row.phase)) : Color.white.opacity(0.18))
-                    .frame(width: 7, height: 7)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        if let maker = row.maker {
-                            Text(maker)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(isPresent ? 0.48 : 0.28))
-                        }
-                        Text(row.model)
-                            .font(.callout.weight(row.tone == .attention ? .semibold : .medium))
-                            .foregroundStyle(.white.opacity(isPresent ? 0.95 : 0.42))
-                            .lineLimit(1)
-                    }
-                    if !isPresent {
-                        Text(L10n.tr(lang, en: "Offline", ja: "見当たらない", de: "Offline"))
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.32))
-                    }
-                }
-            }
-            .frame(minWidth: 116, maxWidth: .infinity, alignment: .leading)
-
-            GearAppLabel(name: row.displayAssignment(in: lang))
-                .font(.caption)
-                .foregroundStyle(.white.opacity(row.assignment == "なし" ? 0.35 : 0.85))
-                .frame(width: 72, alignment: .leading)
-
-            GearAppLabel(name: row.displayHolder(in: lang))
-                .font(.caption)
-                .foregroundStyle(.white.opacity(row.holder == "—" ? 0.35 : 0.92))
-                .frame(width: 72, alignment: .leading)
-
-            HStack(spacing: 5) {
-                Text(row.phase)
-                    .font(.caption.monospaced())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(gearPhaseColor(gearPhaseTone(row.phase)).opacity(0.18), in: Capsule())
-                    .foregroundStyle(
-                        gearPhaseTone(row.phase) == .off
-                            ? Color.white.opacity(0.45)
-                            : gearPhaseColor(gearPhaseTone(row.phase))
-                    )
-                    .lineLimit(1)
-            }
-            .frame(width: 82, alignment: .leading)
-
-            let shownNote = row.displayNote(in: lang)
-            HStack(spacing: 6) {
-                Text(shownNote ?? "—")
-                    .font(.caption)
-                    .foregroundStyle(
-                        row.tone == .attention
-                            ? Color.orange
-                            : Color.white.opacity(shownNote == nil ? 0.25 : 0.65)
-                    )
-                    .lineLimit(1)
-                    .help(shownNote ?? "")
-                Spacer(minLength: 0)
-                if isSelected {
-                    Button {
-                        logs.query = cockpitNextLogQuery(current: logs.query, gearID: row.id)
-                        logs.dockExpanded = true
-                    } label: {
-                        Text(
-                            logs.query.lowercased() == row.id.lowercased()
-                                ? L10n.tr(lang, en: "Clear", ja: "絞込解除", de: "Alle")
-                                : L10n.tr(lang, en: "Logs", ja: "ログ", de: "Logs")
-                        )
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(width: 124, alignment: .leading)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(
-                    isSelected
-                        ? Color.accentColor.opacity(0.22)
-                        : (row.tone == .attention ? Color.orange.opacity(0.10) : Color.white.opacity(0.025))
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            selectedGearID = cockpitToggledGearID(current: selectedGearID, tapped: row.id)
-        }
-    }
-
-    // MARK: - Right Pane Top: Desk Minimap
-
-    private var deskMinimapCard: some View {
-        let tiles = deskTiles
-        let selectedTile = tiles.first { $0.id == selectedGearID }
-        let selectedCatalog = selectedGearID.flatMap(GearCatalog.entry(for:))
-        let selectedRow = effectiveGearRows.first { $0.id == selectedGearID }
-
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Icon.view(.appWindow, size: 15)
-                    .foregroundStyle(Color.accentColor)
-                Text(L10n.tr(lang, en: "Desk Layout", ja: "Desk 配置", de: "Tisch-Layout"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Picker("", selection: $selectedDeskName) {
-                    Text("home (\(DeskPresets.home.gears.count))").tag("home")
-                    Text("studio (\(DeskPresets.studio.gears.count))").tag("studio")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 180)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-
-            Divider().overlay(Color.white.opacity(0.08))
-
-            CockpitDeskCanvas(
-                desk: currentDesk,
-                tiles: tiles,
-                lang: lang,
-                selectedGearID: $selectedGearID
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black.opacity(0.22))
-
-            Divider().overlay(Color.white.opacity(0.08))
-
-            if let gid = selectedGearID {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(selectedRow?.name ?? selectedCatalog?.displayName ?? gid)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                            if let catalog = selectedCatalog {
-                                Text("\(Int(catalog.widthMM))×\(Int(catalog.depthMM))×\(Int(catalog.heightMM)) mm")
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.white.opacity(0.5))
-                            }
-                        }
-                        if let tile = selectedTile {
-                            Text("surface: \(tile.placement.surface) · (\(Int(tile.placement.posX)), \(Int(tile.placement.posZ))) mm")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.white.opacity(0.5))
-                        } else {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        if part.mainRack.isEmpty {
                             Text(
                                 L10n.tr(
                                     lang,
-                                    en: "Not placed on the current desk preset (\(selectedDeskName))",
-                                    ja: "現在の机プリセット（\(selectedDeskName)）には未配置の Gear です",
-                                    de: "Im aktuellen Tisch-Preset (\(selectedDeskName)) nicht platziert"
+                                    en: "No USB / MIDI gear currently plugged in. Connect any controller for automatic model identification.",
+                                    ja: "現在接続中の機材はありません。USB / MIDI 機材を繋ぐと型番を自動認識してここにマウントします。",
+                                    de: "Derzeit kein USB-/MIDI-Gerät angeschlossen. Beim Verbinden wird das Modell automatisch erkannt."
                                 )
                             )
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.45))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 10)
+                        } else {
+                            ForEach(Array(part.mainRack.enumerated()), id: \.element.id) { idx, row in
+                                rackModuleView(
+                                    row: row,
+                                    slotLabel: String(format: "%02dU", idx + 1),
+                                    isOffline: false,
+                                    canMoveUp: idx > 0,
+                                    canMoveDown: idx + 1 < part.mainRack.count
+                                )
+                            }
+                        }
+
+                        if !part.offlineBay.isEmpty {
+                            offlineBaySection(part.offlineBay)
                         }
                     }
-                    Spacer()
-                    Button {
-                        logs.query = cockpitNextLogQuery(current: logs.query, gearID: gid)
-                        logs.dockExpanded = true
-                    } label: {
-                        Text(
-                            logs.query.lowercased() == gid.lowercased()
-                                ? L10n.tr(lang, en: "Clear Log Filter", ja: "ログ絞込を解除", de: "Log-Filter aufheben")
-                                : L10n.tr(lang, en: "Filter Logs by Gear", ja: "この Gear でログを絞る", de: "Logs nach Gerät filtern")
-                        )
-                        .font(.caption2)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .padding(10)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-            } else {
-                HStack(spacing: 12) {
-                    legendDot(color: .green, label: L10n.tr(lang, en: "Active", ja: "使用中", de: "Aktiv"))
-                    legendDot(color: .yellow, label: L10n.tr(lang, en: "Waiting", ja: "待機", de: "Wartend"))
-                    legendDot(color: .cyan, label: L10n.tr(lang, en: "Idle", ja: "接続・未割当", de: "Bereit"))
-                    legendDot(color: .white.opacity(0.25), label: L10n.tr(lang, en: "Offline", ja: "未接続", de: "Offline"))
-                    Spacer()
-                    Text(L10n.tr(lang, en: "Click to inspect", ja: "クリックで Gear 選択", de: "Klicken zur Auswahl"))
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.4))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
             }
         }
         .background(cockpitCardBackground)
     }
 
-    private func legendDot(color: Color, label: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.55))
+    private var emptyRackPlaceholder: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Text(
+                server.phase.isRunning
+                    ? L10n.tr(
+                        lang,
+                        en: "Plug in any USB / MIDI 1.0 or 2.0 controller — Plug & Identify will recognize its exact model and mount it in the Rack.",
+                        ja: "USB / MIDI 1.0・2.0 機材を繋ぐと型番まで自動認識して Main Rack にマウントします",
+                        de: "Schließen Sie ein USB-/MIDI-Gerät an — Plug & Identify erkennt das Modell automatisch."
+                    )
+                    : L10n.tr(
+                        lang,
+                        en: "Start the bundled lnx server above to detect MIDI & USB-Serial gear, or preview a sample Rack.",
+                        ja: "上の「開始」で lnx サーバを起動すると機材を自動検出します（実機なしでも下のボタンでデモ表示できます）",
+                        de: "Starten Sie oben den lnx-Server zur Geräteerkennung oder öffnen Sie die Demo-Vorschau."
+                    )
+            )
+            .font(.callout)
+            .foregroundStyle(.white.opacity(0.60))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 440)
+
+            Button {
+                showingDemoGear = true
+            } label: {
+                Text(L10n.demoPreviewToggle(isOn: false, in: lang))
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            Spacer()
         }
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - 1U -> 2U..4U Expandable Rack Module
+
+    private func rackModuleView(
+        row: GearRow,
+        slotLabel: String,
+        isOffline: Bool,
+        canMoveUp: Bool,
+        canMoveDown: Bool
+    ) -> some View {
+        let isExpanded = expandedGearIDs.contains(row.id)
+        let phaseTone = gearPhaseTone(row.phase)
+        let ledColor = isOffline ? Color.white.opacity(0.20) : gearPhaseColor(phaseTone)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            // 1U Strip Header
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        if isExpanded {
+                            expandedGearIDs.remove(row.id)
+                        } else {
+                            expandedGearIDs.insert(row.id)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(slotLabel)
+                            .font(.caption2.monospaced().weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.38))
+                            .frame(width: 28, alignment: .leading)
+
+                        Circle()
+                            .fill(ledColor)
+                            .frame(width: 8, height: 8)
+
+                        HStack(spacing: 5) {
+                            if let maker = row.maker, !maker.isEmpty {
+                                Text(maker)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(isOffline ? 0.35 : 0.55))
+                            }
+                            Text(row.model)
+                                .font(.callout.weight(row.tone == .attention ? .bold : .semibold))
+                                .foregroundStyle(.white.opacity(isOffline ? 0.48 : 0.96))
+                                .lineLimit(1)
+                        }
+
+                        Text(GearCatalog.kindDisplayName(row.kind, in: lang))
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.07), in: Capsule())
+
+                        if row.midiCiPe {
+                            Text("MIDI 2.0")
+                                .font(.caption2.monospaced().weight(.semibold))
+                                .foregroundStyle(.cyan)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.cyan.opacity(0.15), in: Capsule())
+                        } else if let usb = row.usbID {
+                            Text(usb)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+
+                        if let midi = row.lastMidiSummary {
+                            Text(midi)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.green)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.14), in: Capsule())
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                // Quick Cross-App Routing Menu right on the 1U strip
+                routingMenu(for: row)
+
+                if !isOffline {
+                    Text(row.phase)
+                        .font(.caption2.monospaced())
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(gearPhaseColor(phaseTone).opacity(0.18), in: Capsule())
+                        .foregroundStyle(phaseTone == .off ? Color.white.opacity(0.45) : gearPhaseColor(phaseTone))
+                        .lineLimit(1)
+                }
+
+                if isOffline {
+                    Button(role: .destructive) {
+                        Task { await server.forgetGear(row.id) }
+                    } label: {
+                        Text(L10n.tr(lang, en: "Forget", ja: "削除", de: "Entfernen"))
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                    .controlSize(.mini)
+                    .disabled(!server.phase.isRunning || isUsingDemoGear)
+                }
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        if isExpanded {
+                            expandedGearIDs.remove(row.id)
+                        } else {
+                            expandedGearIDs.insert(row.id)
+                        }
+                    }
+                } label: {
+                    Icon.view(.caretRight, size: 12)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+
+            // 2U..4U Inline Faceplate when Expanded
+            if isExpanded {
+                Divider().overlay(Color.white.opacity(0.08))
+                expandedFaceplate(
+                    row: row,
+                    isOffline: isOffline,
+                    canMoveUp: canMoveUp,
+                    canMoveDown: canMoveDown
+                )
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 9)
+                .fill(
+                    row.tone == .attention
+                        ? Color.orange.opacity(0.11)
+                        : (isExpanded ? Color.accentColor.opacity(0.12) : Color.white.opacity(0.035))
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(
+                    isExpanded
+                        ? Color.accentColor.opacity(0.55)
+                        : (row.tone == .attention ? Color.orange.opacity(0.45) : Color.white.opacity(0.08)),
+                    lineWidth: 1
+                )
+        )
+    }
+
+    private func routingMenu(for row: GearRow) -> some View {
+        let current = row.assignment == "なし" ? nil : row.assignment
+        let onlineApps = effectiveClients.filter(\.connected)
+        let historyApps = effectiveClients.filter { !$0.connected }
+
+        return Menu {
+            Button {
+                Task { await server.assignGear(row, to: nil) }
+            } label: {
+                Text(current == nil ? "✓ Off" : "Off")
+            }
+
+            if !onlineApps.isEmpty {
+                Divider()
+                ForEach(onlineApps) { app in
+                    Button {
+                        Task { await server.assignGear(row, to: app.clientID) }
+                    } label: {
+                        let mark = current == app.clientID ? "✓ " : ""
+                        Text("\(mark)\(app.displayName) (Online)")
+                    }
+                }
+            }
+
+            if !historyApps.isEmpty {
+                Divider()
+                ForEach(historyApps) { app in
+                    Button {
+                        Task { await server.assignGear(row, to: app.clientID) }
+                    } label: {
+                        let mark = current == app.clientID ? "✓ " : ""
+                        Text("\(mark)\(app.displayName) (Offline)")
+                    }
+                }
+            }
+        } label: {
+            GearAppLabel(name: current ?? "Off")
+                .font(.caption.weight(.medium))
+        }
+        .menuStyle(.borderedButton)
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(!server.phase.isRunning || isUsingDemoGear)
+    }
+
+    @ViewBuilder
+    private func expandedFaceplate(
+        row: GearRow,
+        isOffline: Bool,
+        canMoveUp: Bool,
+        canMoveDown: Bool
+    ) -> some View {
+        let current = row.assignment == "なし" ? nil : row.assignment
+
+        VStack(alignment: .leading, spacing: 10) {
+            // Takeover Confirmation Banner (when switching away from an active owner)
+            if let takeover = server.pendingTakeover, takeover.gearID == row.id {
+                HStack(spacing: 10) {
+                    Text(
+                        L10n.tr(
+                            lang,
+                            en: "“\(takeover.gearName)” is currently held by \(takeover.currentOwner). Hand over lease to \(takeover.targetClientID ?? "Off")?",
+                            ja: "「\(takeover.gearName)」は現在 \(takeover.currentOwner) が使用中です。\(takeover.targetClientID ?? "Off") へ引き継ぎますか？",
+                            de: "„\(takeover.gearName)“ wird von \(takeover.currentOwner) verwendet. An \(takeover.targetClientID ?? "Off") übergeben?"
+                        )
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+                    Spacer()
+                    Button(L10n.tr(lang, en: "Take Over", ja: "引き継ぐ", de: "Übernehmen")) {
+                        Task { await server.confirmPendingTakeover() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .controlSize(.small)
+                    Button(L10n.tr(lang, en: "Cancel", ja: "キャンセル", de: "Abbrechen")) {
+                        server.cancelPendingTakeover()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(8)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+            }
+
+            // Cross-App Routing Pills + Past Client Delete Icons
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L10n.tr(lang, en: "App Routing (Cross-App Lease)", ja: "アプリ割当（現在接続中 & 過去履歴）", de: "App-Zuweisung (Aktive & Verlauf)"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        routingChip(
+                            label: "Off",
+                            isOnline: nil,
+                            selected: current == nil,
+                            onSelect: { Task { await server.assignGear(row, to: nil) } },
+                            onDeleteHistory: nil
+                        )
+                        ForEach(effectiveClients) { app in
+                            routingChip(
+                                label: app.displayName,
+                                isOnline: app.connected,
+                                selected: current == app.clientID,
+                                onSelect: { Task { await server.assignGear(row, to: app.clientID) } },
+                                onDeleteHistory: app.connected
+                                    ? nil
+                                    : { Task { await server.forgetClient(app.clientID) } }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Capabilities + Hardware Details + Actions
+            HStack(spacing: 8) {
+                ForEach(row.capabilities, id: \.self) { cap in
+                    Text(cap)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+
+                if let sn = row.serial {
+                    Text("SN: \(sn)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                if let fw = row.firmware {
+                    Text("FW: \(fw)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                if let note = row.displayNote(in: lang) {
+                    Text(note)
+                        .font(.caption2)
+                        .foregroundStyle(row.tone == .attention ? .orange : .white.opacity(0.60))
+                }
+
+                Spacer()
+
+                if row.id.hasPrefix("l6max") {
+                    Button {
+                        showingSurfaceConsole = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Icon.view(.waveform, size: 12)
+                            Text(L10n.surfaceConsoleButton(lang))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .controlSize(.mini)
+                }
+
+                if !isOffline {
+                    Button("↑") {
+                        Task {
+                            await server.moveGearInRack(
+                                gearID: row.id,
+                                delta: -1,
+                                currentOrder: partition.orderedIDs
+                            )
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(!canMoveUp || !server.phase.isRunning || isUsingDemoGear)
+
+                    Button("↓") {
+                        Task {
+                            await server.moveGearInRack(
+                                gearID: row.id,
+                                delta: 1,
+                                currentOrder: partition.orderedIDs
+                            )
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(!canMoveDown || !server.phase.isRunning || isUsingDemoGear)
+                }
+
+                Button {
+                    if editingGearID == row.id {
+                        editingGearID = nil
+                    } else {
+                        editingGearID = row.id
+                        editMaker = row.maker ?? ""
+                        editModel = row.model
+                        editKind = row.kind
+                    }
+                } label: {
+                    Text(L10n.tr(lang, en: "Edit Model", ja: "型番編集", de: "Modell bearbeiten"))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(!server.phase.isRunning || isUsingDemoGear)
+
+                Button {
+                    logs.query = cockpitNextLogQuery(current: logs.query, gearID: row.id)
+                    logs.dockExpanded = true
+                } label: {
+                    Text(
+                        logs.query.lowercased() == row.id.lowercased()
+                            ? L10n.tr(lang, en: "Clear Logs", ja: "絞込解除", de: "Alle Logs")
+                            : L10n.tr(lang, en: "Logs", ja: "ログ", de: "Logs")
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            if editingGearID == row.id {
+                HStack(spacing: 6) {
+                    TextField("Maker", text: $editMaker)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .frame(width: 120)
+                    TextField("Model", text: $editModel)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .frame(width: 160)
+                    Picker("", selection: $editKind) {
+                        Text("Keyboard").tag("keyboard")
+                        Text("Pad").tag("pad_controller")
+                        Text("Mixer").tag("mixer")
+                        Text("Knob").tag("knob_controller")
+                        Text("Fader").tag("fader_controller")
+                        Text("Audio IF").tag("audio_interface")
+                        Text("Custom").tag("custom")
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 110)
+
+                    Button(L10n.tr(lang, en: "Apply", ja: "保存", de: "Speichern")) {
+                        let gid = row.id
+                        let mk = editMaker
+                        let md = editModel
+                        let kd = editKind
+                        let caps = row.capabilities
+                        editingGearID = nil
+                        Task {
+                            await server.updateGearMeta(
+                                gearID: gid,
+                                maker: mk,
+                                model: md,
+                                kind: kd,
+                                capabilities: caps
+                            )
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(editModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+
+    private func routingChip(
+        label: String,
+        isOnline: Bool?,
+        selected: Bool,
+        onSelect: @escaping () -> Void,
+        onDeleteHistory: (() -> Void)?
+    ) -> some View {
+        HStack(spacing: 4) {
+            Button(action: onSelect) {
+                HStack(spacing: 5) {
+                    if let isOnline {
+                        Circle()
+                            .fill(isOnline ? Color.green : Color.white.opacity(0.3))
+                            .frame(width: 6, height: 6)
+                    }
+                    Text(label)
+                        .font(.caption.weight(selected ? .semibold : .regular))
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(!server.phase.isRunning || isUsingDemoGear)
+
+            if let onDeleteHistory {
+                Button(action: onDeleteHistory) {
+                    Text("×")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.red.opacity(0.85))
+                        .padding(.horizontal, 3)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr(lang, en: "Remove from past app history", ja: "過去アプリ履歴から削除", de: "Aus App-Verlauf löschen"))
+                .disabled(!server.phase.isRunning || isUsingDemoGear)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            selected ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.07),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule()
+                .stroke(selected ? Color.accentColor : Color.white.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    private func offlineBaySection(_ offlineRows: [GearRow]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    offlineBayExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Icon.view(.caretRight, size: 12)
+                        .rotationEffect(.degrees(offlineBayExpanded ? 90 : 0))
+                        .foregroundStyle(.white.opacity(0.6))
+                    Text(
+                        L10n.tr(
+                            lang,
+                            en: "Offline Bay (\(offlineRows.count) unplugged)",
+                            ja: "Offline Bay（未接続 \(offlineRows.count) 台）",
+                            de: "Offline Bay (\(offlineRows.count) getrennt)"
+                        )
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if offlineBayExpanded {
+                ForEach(offlineRows) { row in
+                    rackModuleView(
+                        row: row,
+                        slotLabel: "OFF",
+                        isOffline: true,
+                        canMoveUp: false,
+                        canMoveDown: false
+                    )
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: - Right Pane Top: Connected Apps & Past History
+
+    private var clientsCard: some View {
+        let apps = effectiveClients
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Icon.view(.appWindow, size: 14)
+                    .foregroundStyle(Color.accentColor)
+                Text(L10n.tr(lang, en: "Apps & Routing History", ja: "接続アプリ & 履歴", de: "Apps & Verlauf"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(apps.count)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+
+            Divider().overlay(Color.white.opacity(0.08))
+
+            if apps.isEmpty {
+                Text(
+                    L10n.tr(
+                        lang,
+                        en: "Apps using lnx MIDI / Gear leases (Ladyland, Vantage Point, DarkNight, etc.) appear here.",
+                        ja: "lnx に接続したアプリ（Ladyland / Vantage Point 等）がここに並びます",
+                        de: "Mit lnx verbundene Apps (Ladyland, Vantage Point usw.) erscheinen hier."
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.42))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(apps) { app in
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(app.connected ? Color.green : Color.white.opacity(0.28))
+                                .frame(width: 7, height: 7)
+                            GearAppLabel(name: app.displayName)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.white.opacity(app.connected ? 0.95 : 0.60))
+                            Spacer()
+                            if app.connected {
+                                Text("Online")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.green)
+                            } else {
+                                Button(role: .destructive) {
+                                    Task { await server.forgetClient(app.clientID) }
+                                } label: {
+                                    Text("×")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(.red.opacity(0.85))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.red.opacity(0.14), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .help(L10n.tr(lang, en: "Delete past app from history", ja: "過去の接続履歴から削除", de: "Aus Verlauf löschen"))
+                                .disabled(!server.phase.isRunning || isUsingDemoGear)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .padding(8)
+            }
+        }
+        .background(cockpitCardBackground)
     }
 
     // MARK: - Right Pane Bottom: Registry Servers
@@ -812,7 +1251,7 @@ struct MacCockpitView: View {
                     }
                     .padding(8)
                 }
-                .frame(maxHeight: 130)
+                .frame(maxHeight: 150)
             }
         }
         .fixedSize(horizontal: false, vertical: isCompact)
@@ -962,102 +1401,6 @@ struct MacCockpitView: View {
         case .running: .green
         case .warning: .orange
         case .stopped: .secondary
-        }
-    }
-}
-
-/// 実寸（mm）の机配置にライブ Gear 状態を投影するキャンバス
-private struct CockpitDeskCanvas: View {
-    let desk: DeskLayout
-    let tiles: [DeskGearTile]
-    let lang: AppLanguage
-    @Binding var selectedGearID: String?
-
-    var body: some View {
-        GeometryReader { geo in
-            let fp = desk.footprint
-            let pad: CGFloat = 18
-            let availW = max(1, geo.size.width - pad * 2)
-            let availH = max(1, geo.size.height - pad * 2)
-            let scale = min(availW / max(1, CGFloat(fp.width)), availH / max(1, CGFloat(fp.depth)))
-            let cx = geo.size.width / 2
-            let cz = geo.size.height / 2
-
-            ZStack {
-                ForEach(desk.surfaces) { surface in
-                    let sx = cx + CGFloat(surface.centerX - fp.centerX) * scale
-                    let sz = cz + CGFloat(surface.centerZ - fp.centerZ) * scale
-                    let sw = CGFloat(surface.width) * scale
-                    let sd = CGFloat(surface.depth) * scale
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(Color.white.opacity(surface.elevation > 780 ? 0.08 : 0.04))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5)
-                                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-                        )
-                        .frame(width: sw, height: sd)
-                        .position(x: sx, y: sz)
-                }
-
-                ForEach(tiles) { tile in
-                    let w = max(22, CGFloat(tile.widthMM) * scale)
-                    let d = max(16, CGFloat(tile.depthMM) * scale)
-                    let gx = cx + CGFloat(tile.placement.posX - fp.centerX) * scale
-                    let gz = cz + CGFloat(tile.placement.posZ - fp.centerZ) * scale
-                    let isSelected = selectedGearID == tile.id
-                    let style = tileColors(for: tile.liveState, isSelected: isSelected)
-
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(style.fill)
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(style.stroke, lineWidth: isSelected ? 2 : 1)
-                        VStack(spacing: 1) {
-                            Text(tile.id)
-                                .font(.system(size: max(8, min(11, w * 0.16)), weight: .semibold, design: .monospaced))
-                                .foregroundStyle(style.text)
-                                .lineLimit(1)
-                            if let badge = tile.liveState.badgeText(in: lang), d >= 24 {
-                                Text(badge)
-                                    .font(.system(size: 8, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(style.text.opacity(0.9))
-                                    .lineLimit(1)
-                            }
-                        }
-                        .padding(.horizontal, 2)
-                    }
-                    .frame(width: w, height: d)
-                    .rotationEffect(.degrees(-tile.placement.yaw))
-                    .position(x: gx, y: gz)
-                    .help("\(tile.model) (\(tile.id))")
-                    .onTapGesture {
-                        selectedGearID = cockpitToggledGearID(current: selectedGearID, tapped: tile.id)
-                    }
-                }
-            }
-        }
-    }
-
-    private func tileColors(
-        for state: DeskGearLiveState,
-        isSelected: Bool
-    ) -> (fill: Color, stroke: Color, text: Color) {
-        if isSelected {
-            return (Color.accentColor.opacity(0.45), Color.accentColor, .white)
-        }
-        switch state {
-        case .active:
-            return (Color.green.opacity(0.28), Color.green.opacity(0.85), .white)
-        case .waiting:
-            return (Color.yellow.opacity(0.18), Color.yellow.opacity(0.75), .white.opacity(0.92))
-        case .releasing:
-            return (Color.orange.opacity(0.25), Color.orange.opacity(0.85), .white)
-        case .presentIdle:
-            return (Color.cyan.opacity(0.16), Color.cyan.opacity(0.65), .white.opacity(0.9))
-        case .attention:
-            return (Color.red.opacity(0.28), Color.orange, .white)
-        case .absent:
-            return (Color.white.opacity(0.03), Color.white.opacity(0.20), .white.opacity(0.42))
         }
     }
 }

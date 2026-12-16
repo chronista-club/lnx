@@ -539,3 +539,306 @@ async fn sdk_roto_setup_rpcs_and_auto_switch_plan_work_over_quic() {
     client.close().await.unwrap();
     service.shutdown().await.unwrap();
 }
+
+/// Plug & Identify (VID:PID -> Yamaha FGDP-50)、クロスアプリ AssignGear、過去アプリ削除 ForgetClient、
+/// メタデータ上書き UpdateGearMeta、Rack プロファイル保存・切替・並び替え、未接続機材削除 ForgetGear を
+/// QUIC + Rust SDK 越しに一気通貫で検証する（spec 05 / design 07）。
+#[tokio::test]
+async fn plug_and_entry_cross_app_routing_forget_and_rack_profiles_work_over_quic() {
+    use lnx_gear::catalog::{Catalog, HardwareFingerprint};
+    use lnx_gear::midi_identify::ProbedIdentity;
+    use lnx_protocol::wire::{AssignGear, UpdateGearMeta};
+
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = Catalog::builtin();
+    let fgdp_ident = catalog.identify(
+        &HardwareFingerprint {
+            usb_vid_pid: Some((0x0499, 0x175d)),
+            manufacturer: Some("Yamaha Corporation".into()),
+            device_model: Some("Finger Drum Pad".into()),
+            device_name: Some("Finger Drum Pad".into()),
+            port_names: vec!["Finger Drum Pad".into()],
+            serial_number: None,
+            usb_location_id: 0x0110_0000,
+        },
+        Some(&ProbedIdentity::default()),
+    );
+    assert_eq!(fgdp_ident.profile_id, "fgdp");
+    assert_eq!(fgdp_ident.maker, "Yamaha");
+    assert_eq!(fgdp_ident.model, "FGDP-50");
+
+    let minilab_ident = catalog.identify(
+        &HardwareFingerprint {
+            usb_vid_pid: Some((0x1c75, 0x0289)),
+            manufacturer: Some("Arturia".into()),
+            device_model: Some("Arturia MiniLab mkII".into()),
+            ..Default::default()
+        },
+        None,
+    );
+
+    let mut rt = Runtime::new(Broker::new("test-epoch"), SettingsStore::new(dir.path())).unwrap();
+    rt.upsert_discovered_gear("fgdp", &fgdp_ident, true);
+    rt.upsert_discovered_gear("minilab", &minilab_ident, false);
+
+    let service = Service::start(rt).await.unwrap();
+
+    // 1. UI 観察クライアント (tech.anycreative.lnx.mac) と実アプリ (ladyland, vantage-point) が接続
+    let (ui_client, ui_snap) = lnx_client::Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "tech.anycreative.lnx.mac".into(),
+            display_name: "Lnx Create".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    let fgdp_view = ui_snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "fgdp")
+        .expect("fgdp in snapshot");
+    assert_eq!(fgdp_view.maker, "Yamaha");
+    assert_eq!(fgdp_view.model, "FGDP-50");
+    assert_eq!(fgdp_view.kind, "pad_controller");
+    assert_eq!(fgdp_view.usb_id.as_deref(), Some("0499:175d"));
+
+    let (ladyland, _) = lnx_client::Client::connect(&service.endpoint, hello(&service, "ladyland"))
+        .await
+        .unwrap();
+    let (vp, _) = lnx_client::Client::connect(&service.endpoint, hello(&service, "vantage-point"))
+        .await
+        .unwrap();
+
+    // 観察専用 UI クライアントはアプリ割当候補 clients に混入せず、ladyland / vantage-point のみが出ること
+    let snap = ui_client.snapshot().await.unwrap();
+    assert!(
+        !snap
+            .clients
+            .iter()
+            .any(|c| c.client_id == "tech.anycreative.lnx.mac"),
+        "observer UI client must not pollute routing targets"
+    );
+    assert!(
+        snap.clients
+            .iter()
+            .any(|c| c.client_id == "ladyland" && c.connected)
+    );
+    assert!(
+        snap.clients
+            .iter()
+            .any(|c| c.client_id == "vantage-point" && c.connected)
+    );
+
+    // 2. UI クライアントから別アプリ ladyland へ FGDP-50 をクロスアプリ割当
+    let rev0 = fgdp_view.state.assignment.revision;
+    let snap = ui_client
+        .assign_gear(&AssignGear {
+            gear_id: "fgdp".into(),
+            client_id: Some("ladyland".into()),
+            expected_revision: rev0,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+    let fgdp_after = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "fgdp")
+        .unwrap();
+    assert_eq!(fgdp_after.state.phase, lnx_protocol::Phase::Active);
+    assert_eq!(
+        fgdp_after.state.assignment.client_id.as_deref(),
+        Some("ladyland")
+    );
+
+    // takeover=false で vantage-point に振り替えようとすると conflict になること
+    let conflict = ui_client
+        .assign_gear(&AssignGear {
+            gear_id: "fgdp".into(),
+            client_id: Some("vantage-point".into()),
+            expected_revision: fgdp_after.state.assignment.revision,
+            takeover: false,
+        })
+        .await
+        .unwrap_err();
+    assert!(conflict.to_string().contains("conflict"));
+
+    // 3. オフラインアプリ darknight への事前割当と ForgetClient による履歴削除
+    let minilab_rev = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "minilab")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    let snap = ui_client
+        .assign_gear(&AssignGear {
+            gear_id: "minilab".into(),
+            client_id: Some("darknight".into()),
+            expected_revision: minilab_rev,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+    assert!(
+        snap.clients
+            .iter()
+            .any(|c| c.client_id == "darknight" && !c.connected)
+    );
+
+    // 接続中のアプリ ladyland は ForgetClient で削除拒否されること
+    assert!(ui_client.forget_client("ladyland").await.is_err());
+
+    // 未接続の過去アプリ darknight は削除でき、minilab の割当も自動で Off に戻ること
+    let snap = ui_client.forget_client("darknight").await.unwrap();
+    assert!(!snap.clients.iter().any(|c| c.client_id == "darknight"));
+    assert_eq!(
+        snap.gears
+            .iter()
+            .find(|g| g.state.gear_id == "minilab")
+            .unwrap()
+            .state
+            .assignment
+            .client_id,
+        None
+    );
+
+    // 3b. client_id: None (Off) への割当解除も QUIC スキーマ検査を通過し、
+    //     未接続アプリ割当 (Waiting) は takeover=false で即座に Off に戻せ、
+    //     Active lease 中は takeover=false で conflict、takeover=true で Releasing に入ること
+    let minilab_rev2 = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "minilab")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    let snap = ui_client
+        .assign_gear(&AssignGear {
+            gear_id: "minilab".into(),
+            client_id: Some("ghost-app".into()),
+            expected_revision: minilab_rev2,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+    let minilab_rev3 = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "minilab")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    let snap = ui_client
+        .assign_gear(&AssignGear {
+            gear_id: "minilab".into(),
+            client_id: None,
+            expected_revision: minilab_rev3,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        snap.gears
+            .iter()
+            .find(|g| g.state.gear_id == "minilab")
+            .unwrap()
+            .state
+            .assignment
+            .client_id,
+        None
+    );
+    let _ = ui_client.forget_client("ghost-app").await.unwrap();
+
+    let fgdp_rev_active = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "fgdp")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    assert!(
+        ui_client
+            .assign_gear(&AssignGear {
+                gear_id: "fgdp".into(),
+                client_id: None,
+                expected_revision: fgdp_rev_active,
+                takeover: false,
+            })
+            .await
+            .is_err(),
+        "Active lease unassignment from third-party UI must require takeover confirmation"
+    );
+
+    // 4. UpdateGearMeta でカスタム上書き（空 capabilities も許容）し、再 discovery でも維持されること
+    let snap = ui_client
+        .update_gear_meta(&UpdateGearMeta {
+            gear_id: "fgdp".into(),
+            maker: "YAMAHA".into(),
+            model: "FGDP-50 Custom".into(),
+            kind: "pad_controller".into(),
+            capabilities: vec!["pads".into(), "audio".into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        snap.gears
+            .iter()
+            .find(|g| g.state.gear_id == "fgdp")
+            .unwrap()
+            .model,
+        "FGDP-50 Custom"
+    );
+    service
+        .runtime
+        .lock()
+        .unwrap()
+        .upsert_discovered_gear("fgdp", &fgdp_ident, true);
+    let snap = ui_client.snapshot().await.unwrap();
+    assert_eq!(
+        snap.gears
+            .iter()
+            .find(|g| g.state.gear_id == "fgdp")
+            .unwrap()
+            .model,
+        "FGDP-50 Custom"
+    );
+
+    // 5. Rack プロファイル保存・並び替え・切替・削除と ForgetGear
+    let snap = ui_client
+        .reorder_rack(vec!["minilab".into(), "fgdp".into()])
+        .await
+        .unwrap();
+    assert_eq!(snap.rack.order, vec!["minilab", "fgdp"]);
+
+    let snap = ui_client.save_rack_profile("Studio").await.unwrap();
+    assert_eq!(snap.rack.active_profile, "Studio");
+    assert!(snap.rack.profiles.contains(&"Studio".to_string()));
+    assert!(dir.path().join("rack.kdl").exists());
+
+    let snap = ui_client.select_rack_profile("default").await.unwrap();
+    assert_eq!(snap.rack.active_profile, "default");
+
+    let snap = ui_client.delete_rack_profile("Studio").await.unwrap();
+    assert!(!snap.rack.profiles.contains(&"Studio".to_string()));
+
+    // 接続中の fgdp は ForgetGear 不可、未接続の minilab は ForgetGear で台帳から完全に消えること
+    assert!(ui_client.forget_gear("fgdp").await.is_err());
+    let snap = ui_client.forget_gear("minilab").await.unwrap();
+    assert!(!snap.gears.iter().any(|g| g.state.gear_id == "minilab"));
+
+    ladyland.close().await.unwrap();
+    vp.close().await.unwrap();
+    ui_client.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}

@@ -1,11 +1,11 @@
 //! lnx-vp-plugin — Vantage Point 汎用 R-Peek Plugin (`vp-rpeek` v1) 契約と Lnx Pane 投影の純粋計算。
 //! Action: mem_1Ci22EfJdByiBi5Ybr1Zga (docs/spec/04-vp-rpeek-plugin.md, docs/design/06-vp-rpeek-plugin.md)
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use club_kdl::Document;
-use lnx_protocol::wire::{GearView, Snapshot as GearSnapshot};
+use lnx_protocol::wire::{ClientEntry, GearView, Snapshot as GearSnapshot};
 use lnx_protocol::{MACOS_APP_GROUP, Phase, real_user_home};
 use lnx_surface::{ControlKind, SurfaceControl, SurfaceSpec, TaperKind};
 use serde::{Deserialize, Serialize};
@@ -533,6 +533,8 @@ pub struct PendingTakeover {
     pub gear_id: String,
     pub gear_name: String,
     pub owner: String,
+    #[serde(default)]
+    pub target_client_id: Option<String>,
     pub expected_revision: u64,
 }
 
@@ -541,6 +543,8 @@ pub struct RpeekSessionState {
     pub client_id: String,
     pub gear_session_id: String,
     pub selected_gear_id: Option<String>,
+    pub expanded_gears: BTreeSet<String>,
+    pub collapsed_gears: BTreeSet<String>,
     pub selected_section: SurfaceSectionTab,
     pub pending_takeover: Option<PendingTakeover>,
     pub last_agent_reply: Option<String>,
@@ -563,14 +567,44 @@ pub enum LnxAction {
     SelectGear {
         gear_id: String,
     },
+    ToggleExpandGear {
+        gear_id: String,
+    },
     SetLease {
         gear_id: String,
         enabled: bool,
+    },
+    AssignGear {
+        gear_id: String,
+        client_id: Option<String>,
     },
     ConfirmTakeover {
         gear_id: String,
     },
     CancelTakeover,
+    ForgetGear {
+        gear_id: String,
+    },
+    ForgetClient {
+        client_id: String,
+    },
+    RenameGear {
+        gear_id: String,
+        text: String,
+    },
+    MoveRackGear {
+        gear_id: String,
+        delta: i32,
+    },
+    SelectRackProfile {
+        name: String,
+    },
+    SaveRackProfile {
+        name: String,
+    },
+    DeleteRackProfile {
+        name: String,
+    },
     SelectSection {
         section: SurfaceSectionTab,
     },
@@ -618,6 +652,14 @@ impl LnxAction {
                 gear_id: gear_id.to_string(),
             });
         }
+        if let Some(gear_id) = id.strip_prefix("gear.toggle_expand:") {
+            if gear_id.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return Ok(Self::ToggleExpandGear {
+                gear_id: gear_id.to_string(),
+            });
+        }
         if let Some(gear_id) = id.strip_prefix("gear.lease:") {
             if gear_id.is_empty() {
                 return Err(bad("missing gear_id"));
@@ -630,6 +672,40 @@ impl LnxAction {
                 _ => Err(bad("expected Bool(enabled)")),
             };
         }
+        if let Some(rest) = id.strip_prefix("gear.assign:") {
+            if let Some((gear_id, target)) = rest.split_once(':') {
+                if gear_id.is_empty() || target.is_empty() {
+                    return Err(bad("expected gear.assign:<gear_id>:<client_id|off>"));
+                }
+                let client_id = if target == "off" {
+                    None
+                } else {
+                    Some(target.to_string())
+                };
+                return Ok(Self::AssignGear {
+                    gear_id: gear_id.to_string(),
+                    client_id,
+                });
+            }
+            if rest.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return match &req.value {
+                ActionValue::Select(target) | ActionValue::Text(target) => {
+                    let trimmed = target.trim();
+                    let client_id = if trimmed.is_empty() || trimmed == "off" {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
+                    };
+                    Ok(Self::AssignGear {
+                        gear_id: rest.to_string(),
+                        client_id,
+                    })
+                }
+                _ => Err(bad("expected Select(client_id|off)")),
+            };
+        }
         if let Some(gear_id) = id.strip_prefix("gear.takeover.confirm:") {
             if gear_id.is_empty() {
                 return Err(bad("missing gear_id"));
@@ -640,6 +716,88 @@ impl LnxAction {
         }
         if id == "gear.takeover.cancel" {
             return Ok(Self::CancelTakeover);
+        }
+        if let Some(gear_id) = id.strip_prefix("gear.forget:") {
+            if gear_id.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return Ok(Self::ForgetGear {
+                gear_id: gear_id.to_string(),
+            });
+        }
+        if let Some(client_id) = id.strip_prefix("client.forget:") {
+            if client_id.is_empty() {
+                return Err(bad("missing client_id"));
+            }
+            return Ok(Self::ForgetClient {
+                client_id: client_id.to_string(),
+            });
+        }
+        if let Some(gear_id) = id.strip_prefix("gear.rename:") {
+            if gear_id.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return match &req.value {
+                ActionValue::Text(t) if !t.trim().is_empty() => Ok(Self::RenameGear {
+                    gear_id: gear_id.to_string(),
+                    text: t.trim().to_string(),
+                }),
+                _ => Err(bad("expected non-empty Text(model)")),
+            };
+        }
+        if let Some(gear_id) = id.strip_prefix("rack.move_up:") {
+            if gear_id.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return Ok(Self::MoveRackGear {
+                gear_id: gear_id.to_string(),
+                delta: -1,
+            });
+        }
+        if let Some(gear_id) = id.strip_prefix("rack.move_down:") {
+            if gear_id.is_empty() {
+                return Err(bad("missing gear_id"));
+            }
+            return Ok(Self::MoveRackGear {
+                gear_id: gear_id.to_string(),
+                delta: 1,
+            });
+        }
+        if id == "rack.profile.select" {
+            return match &req.value {
+                ActionValue::Select(name) | ActionValue::Text(name) if !name.trim().is_empty() => {
+                    Ok(Self::SelectRackProfile {
+                        name: name.trim().to_string(),
+                    })
+                }
+                _ => Err(bad("expected non-empty Select(profile_name)")),
+            };
+        }
+        if let Some(name) = id.strip_prefix("rack.profile.select:") {
+            if name.trim().is_empty() {
+                return Err(bad("missing profile name"));
+            }
+            return Ok(Self::SelectRackProfile {
+                name: name.trim().to_string(),
+            });
+        }
+        if id == "rack.profile.save" {
+            return match &req.value {
+                ActionValue::Text(name) | ActionValue::Select(name) if !name.trim().is_empty() => {
+                    Ok(Self::SaveRackProfile {
+                        name: name.trim().to_string(),
+                    })
+                }
+                _ => Err(bad("expected non-empty Text(profile_name)")),
+            };
+        }
+        if let Some(name) = id.strip_prefix("rack.profile.delete:") {
+            if name.trim().is_empty() {
+                return Err(bad("missing profile name"));
+            }
+            return Ok(Self::DeleteRackProfile {
+                name: name.trim().to_string(),
+            });
         }
         if id == "surface.section" {
             return match &req.value {
@@ -783,7 +941,35 @@ pub fn format_control_display(ctrl: &SurfaceControl, value: f64) -> String {
     }
 }
 
-fn resolve_selected_gear_id(
+impl PaneSnapshot {
+    /// 再帰的にすべての `PaneNode`（`Card.children` を含む）を深さ優先走査して最初の一致を返す。
+    pub fn find_node<'a, T>(&'a self, mut f: impl FnMut(&'a PaneNode) -> Option<T>) -> Option<T> {
+        fn walk<'a, T>(
+            nodes: &'a [PaneNode],
+            f: &mut impl FnMut(&'a PaneNode) -> Option<T>,
+        ) -> Option<T> {
+            for node in nodes {
+                if let Some(found) = f(node) {
+                    return Some(found);
+                }
+                if let PaneNode::Card { children, .. } = node
+                    && let Some(found) = walk(children, f)
+                {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        for sec in &self.sections {
+            if let Some(found) = walk(&sec.nodes, &mut f) {
+                return Some(found);
+            }
+        }
+        None
+    }
+}
+
+fn resolve_default_expanded_gear_id(
     session: &RpeekSessionState,
     gear_snapshot: &GearSnapshot,
     surfaces: &BTreeMap<String, SurfaceViewInput<'_>>,
@@ -797,20 +983,51 @@ fn resolve_selected_gear_id(
     {
         return Some(wanted.clone());
     }
-    if let Some(present_surface) = gear_snapshot
+    gear_snapshot
         .gears
         .iter()
         .find(|g| g.state.present && surfaces.contains_key(&g.state.gear_id))
+        .map(|g| g.state.gear_id.clone())
+}
+
+pub fn is_gear_expanded(
+    gear_id: &str,
+    session: &RpeekSessionState,
+    default_expanded: Option<&str>,
+) -> bool {
+    if session.collapsed_gears.contains(gear_id) {
+        return false;
+    }
+    if session.expanded_gears.contains(gear_id) {
+        return true;
+    }
+    if session
+        .pending_takeover
+        .as_ref()
+        .is_some_and(|p| p.gear_id == gear_id)
     {
-        return Some(present_surface.state.gear_id.clone());
+        return true;
     }
-    if let Some(present_any) = gear_snapshot.gears.iter().find(|g| g.state.present) {
-        return Some(present_any.state.gear_id.clone());
+    default_expanded == Some(gear_id)
+}
+
+fn ordered_gears<'a>(gear_snapshot: &'a GearSnapshot, present_flag: bool) -> Vec<&'a GearView> {
+    let mut by_id: BTreeMap<&str, &'a GearView> = gear_snapshot
+        .gears
+        .iter()
+        .filter(|g| g.state.present == present_flag)
+        .map(|g| (g.state.gear_id.as_str(), g))
+        .collect();
+    let mut out = Vec::with_capacity(by_id.len());
+    for gid in &gear_snapshot.rack.order {
+        if let Some(g) = by_id.remove(gid.as_str()) {
+            out.push(g);
+        }
     }
-    if let Some(first_surface) = surfaces.keys().next() {
-        return Some(first_surface.clone());
+    for (_, g) in by_id {
+        out.push(g);
     }
-    gear_snapshot.gears.first().map(|g| g.state.gear_id.clone())
+    out
 }
 
 pub fn build_lnx_pane(
@@ -818,11 +1035,10 @@ pub fn build_lnx_pane(
     gear_snapshot: &GearSnapshot,
     surfaces: &BTreeMap<String, SurfaceViewInput<'_>>,
 ) -> PaneSnapshot {
-    let selected_id = resolve_selected_gear_id(session, gear_snapshot, surfaces);
+    let default_expanded = resolve_default_expanded_gear_id(session, gear_snapshot, surfaces);
 
     let mut held_count = 0_u32;
     let mut any_present = false;
-    let mut chip_items = Vec::new();
     for g in &gear_snapshot.gears {
         let pres = gear_presence(g, &session.gear_session_id, &session.client_id);
         if pres == PanePresence::Online {
@@ -830,30 +1046,6 @@ pub fn build_lnx_pane(
         }
         if g.state.present {
             any_present = true;
-        }
-        // 実機が接続中、または Surface 定義あり、または Lease 割当がある機材を上部に並べる
-        if g.state.present
-            || g.state.assignment.client_id.is_some()
-            || surfaces.contains_key(&g.state.gear_id)
-            || selected_id.as_deref() == Some(g.state.gear_id.as_str())
-        {
-            chip_items.push(ChipItem {
-                id: g.state.gear_id.clone(),
-                label: short_gear_label(&g.state.gear_id, &g.state.name),
-                presence: Some(pres),
-                accent: None,
-            });
-        }
-    }
-    // まだどれも繋がっていない場合でも全プロファイルを選べるようにする
-    if chip_items.is_empty() {
-        for g in &gear_snapshot.gears {
-            chip_items.push(ChipItem {
-                id: g.state.gear_id.clone(),
-                label: short_gear_label(&g.state.gear_id, &g.state.name),
-                presence: Some(PanePresence::Offline),
-                accent: None,
-            });
         }
     }
 
@@ -871,59 +1063,124 @@ pub fn build_lnx_pane(
 
     let mut sections = Vec::new();
 
-    // 1. Gears & Lease section
-    let mut gear_nodes = Vec::new();
-    if let Some(ref sel) = selected_id {
-        if chip_items.len() > 1 {
-            gear_nodes.push(PaneNode::Chips {
-                id: "gear.chips".into(),
-                selected_id: sel.clone(),
-                items: chip_items,
-                action_id: "gear.select".into(),
-            });
-        }
-        if let Some(gear) = gear_snapshot.gears.iter().find(|g| &g.state.gear_id == sel) {
-            gear_nodes.push(build_gear_card(
-                gear,
-                session,
-                surfaces.contains_key(sel.as_str()),
-            ));
-        }
-        if let Some(ref pending) = session.pending_takeover
-            && &pending.gear_id == sel
-        {
-            gear_nodes.push(PaneNode::ConfirmBanner {
-                id: format!("takeover.{}", pending.gear_id),
-                tone: NoticeTone::Warning,
-                message: format!(
-                    "{} は現在 {} が使用中です。Lease を引き継ぎますか？",
-                    pending.gear_name, pending.owner
-                ),
-                confirm_label: "引き継ぐ".into(),
-                confirm_action_id: format!("gear.takeover.confirm:{}", pending.gear_id),
-                cancel_label: "キャンセル".into(),
-                cancel_action_id: "gear.takeover.cancel".into(),
-            });
-        }
+    // 1. Rack Profile section (optional saved profiles + active profile switch)
+    let active_profile = if gear_snapshot.rack.active_profile.is_empty() {
+        "default".to_string()
+    } else {
+        gear_snapshot.rack.active_profile.clone()
+    };
+    let mut profile_names = gear_snapshot.rack.profiles.clone();
+    if !profile_names.iter().any(|p| p == "default") {
+        profile_names.insert(0, "default".to_string());
+    }
+    let profile_chips: Vec<ChipItem> = profile_names
+        .iter()
+        .map(|name| ChipItem {
+            id: name.clone(),
+            label: name.clone(),
+            presence: (name == &active_profile).then_some(PanePresence::Online),
+            accent: None,
+        })
+        .collect();
+    let mut profile_nodes = vec![
+        PaneNode::Chips {
+            id: "rack.profiles".into(),
+            selected_id: active_profile.clone(),
+            items: profile_chips,
+            action_id: "rack.profile.select".into(),
+        },
+        PaneNode::PromptInput {
+            id: "rack.profile.save".into(),
+            placeholder: "プロファイル名を入力して現在の並び・割当を保存（例: Studio）".into(),
+            submit_label: "保存".into(),
+            enabled: true,
+            last_reply: None,
+            action_id: "rack.profile.save".into(),
+        },
+    ];
+    if active_profile != "default" {
+        profile_nodes.push(PaneNode::ButtonRow {
+            id: "rack.profile.actions".into(),
+            label: None,
+            buttons: vec![ButtonItem {
+                id: format!("rack.profile.delete.{active_profile}"),
+                label: format!("プロファイル「{active_profile}」を削除"),
+                selected: false,
+                variant: ButtonVariant::Danger,
+                action_id: format!("rack.profile.delete:{active_profile}"),
+            }],
+        });
     }
     sections.push(PaneSection {
-        id: "gears".into(),
-        title: Some("Gear & Lease".into()),
-        collapsible: false,
-        default_collapsed: false,
-        nodes: gear_nodes,
+        id: "rack_profiles".into(),
+        title: Some(format!("Rack Profile · {active_profile}")),
+        collapsible: true,
+        default_collapsed: profile_names.len() <= 1,
+        nodes: profile_nodes,
     });
 
-    // 2. Surface section (if the selected gear has a KDL/Luau Console Surface)
-    let mut surface_rev = 0_u64;
-    if let Some(ref sel) = selected_id
-        && let Some(surface) = surfaces.get(sel.as_str())
-    {
-        surface_rev = surface.revision;
-        sections.push(build_surface_section(session, surface, gear_snapshot));
+    // 2. Main Rack section (id = "gears" for host/test compatibility)
+    let present_gears = ordered_gears(gear_snapshot, true);
+    let mut main_rack_nodes = Vec::new();
+    let mut surface_rev_sum = 0_u64;
+
+    if present_gears.is_empty() {
+        main_rack_nodes.push(PaneNode::KeyValue {
+            label: "Plug & Identify".into(),
+            value: "USB / MIDI 機材を接続すると型番まで自動認識して Main Rack にマウントします"
+                .into(),
+            tone: Some(NoticeTone::Info),
+        });
+    } else {
+        for (idx, gear) in present_gears.iter().enumerate() {
+            let gid = gear.state.gear_id.as_str();
+            let expanded = is_gear_expanded(gid, session, default_expanded.as_deref());
+            let surface = surfaces.get(gid);
+            if let Some(s) = surface {
+                surface_rev_sum = surface_rev_sum.wrapping_add(s.revision);
+            }
+            main_rack_nodes.push(build_rack_unit_card(
+                gear,
+                session,
+                &gear_snapshot.clients,
+                surface,
+                gear_snapshot,
+                expanded,
+                idx > 0,
+                idx + 1 < present_gears.len(),
+            ));
+        }
     }
 
-    // 3. VP Host Slot section (absorbs former L-Peek Devices: MIDI Lane Pins #1..#8 & Luau scripts)
+    sections.push(PaneSection {
+        id: "gears".into(),
+        title: Some(format!("Main Rack ({} Connected)", present_gears.len())),
+        collapsible: false,
+        default_collapsed: false,
+        nodes: main_rack_nodes,
+    });
+
+    // 3. Offline Bay section (collapsible, default collapsed)
+    let offline_gears = ordered_gears(gear_snapshot, false);
+    if !offline_gears.is_empty() {
+        let mut offline_nodes = Vec::with_capacity(offline_gears.len());
+        for gear in &offline_gears {
+            offline_nodes.push(build_offline_bay_card(
+                gear,
+                session,
+                &gear_snapshot.clients,
+            ));
+        }
+        sections.push(PaneSection {
+            id: "offline_bay".into(),
+            title: Some(format!("Offline Bay (未接続 {} 台)", offline_gears.len())),
+            collapsible: true,
+            default_collapsed: true,
+            nodes: offline_nodes,
+        });
+    }
+
+    // 4. VP Host Slot section (absorbs former L-Peek Devices: MIDI Lane Pins #1..#8 & Luau scripts)
     sections.push(PaneSection {
         id: "vp_host".into(),
         title: Some("VP Lane Pins & Scripts".into()),
@@ -940,7 +1197,7 @@ pub fn build_lnx_pane(
     let combined_revision = gear_snapshot
         .sequence
         .wrapping_mul(1_000_003)
-        .wrapping_add(surface_rev.wrapping_mul(1_009))
+        .wrapping_add(surface_rev_sum.wrapping_mul(1_009))
         .wrapping_add(session.revision);
 
     PaneSnapshot {
@@ -953,32 +1210,125 @@ pub fn build_lnx_pane(
     }
 }
 
-fn short_gear_label(gear_id: &str, full_name: &str) -> String {
-    match gear_id {
-        "l6max" => "L6max".into(),
-        "roto" => "ROTO".into(),
-        "nanokontrol2" => "nanoKONTROL2".into(),
-        "lpd8_mk2" => "LPD8 mk2".into(),
-        "keystage" => "Keystage".into(),
-        _ => full_name.to_string(),
+fn friendly_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "keyboard" => "Keyboard",
+        "pad_controller" => "Pad Controller",
+        "mixer" => "Mixer",
+        "knob_controller" => "Knob Controller",
+        "fader_controller" => "Fader Controller",
+        "audio_interface" => "Audio Interface",
+        _ => "MIDI / Studio Gear",
     }
 }
 
-fn build_gear_card(gear: &GearView, session: &RpeekSessionState, has_surface: bool) -> PaneNode {
+fn build_routing_buttons(
+    gear: &GearView,
+    session: &RpeekSessionState,
+    clients: &[ClientEntry],
+) -> Vec<ButtonItem> {
+    let gid = gear.state.gear_id.as_str();
+    let current_owner = gear.state.assignment.client_id.as_deref();
+    let mut buttons = Vec::new();
+
+    buttons.push(ButtonItem {
+        id: format!("assign.{gid}.off"),
+        label: "Off".into(),
+        selected: current_owner.is_none(),
+        variant: if current_owner.is_none() {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Secondary
+        },
+        action_id: format!("gear.assign:{gid}:off"),
+    });
+
+    let mut seen = BTreeSet::new();
+    if !session.client_id.is_empty() {
+        let cid = session.client_id.as_str();
+        seen.insert(cid.to_string());
+        let selected = current_owner == Some(cid);
+        buttons.push(ButtonItem {
+            id: format!("assign.{gid}.{cid}"),
+            label: "VP (この画面)".into(),
+            selected,
+            variant: if selected {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            },
+            action_id: format!("gear.assign:{gid}:{cid}"),
+        });
+    }
+
+    for client in clients {
+        if !seen.insert(client.client_id.clone()) {
+            continue;
+        }
+        let selected = current_owner == Some(client.client_id.as_str());
+        let status_suffix = if client.connected { "" } else { " (待機)" };
+        buttons.push(ButtonItem {
+            id: format!("assign.{gid}.{}", client.client_id),
+            label: format!("{}{status_suffix}", client.display_name),
+            selected,
+            variant: if selected {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            },
+            action_id: format!("gear.assign:{gid}:{}", client.client_id),
+        });
+    }
+
+    // 万一 clients リスト外の手動 owner が設定されていた場合も表示する
+    if let Some(owner) = current_owner
+        && !seen.contains(owner)
+    {
+        buttons.push(ButtonItem {
+            id: format!("assign.{gid}.{owner}"),
+            label: format!("{owner} (待機)"),
+            selected: true,
+            variant: ButtonVariant::Primary,
+            action_id: format!("gear.assign:{gid}:{owner}"),
+        });
+    }
+
+    buttons
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_rack_unit_card(
+    gear: &GearView,
+    session: &RpeekSessionState,
+    clients: &[ClientEntry],
+    surface: Option<&SurfaceViewInput<'_>>,
+    gear_snapshot: &GearSnapshot,
+    expanded: bool,
+    can_move_up: bool,
+    can_move_down: bool,
+) -> PaneNode {
+    let gid = gear.state.gear_id.as_str();
     let pres = gear_presence(gear, &session.gear_session_id, &session.client_id);
     let assigned_to_us = !session.client_id.is_empty()
         && gear.state.assignment.client_id.as_deref() == Some(session.client_id.as_str());
+    let has_surface = surface.is_some();
 
     let mut pills = Vec::new();
-    if gear.state.present {
+    if !gear.capabilities.is_empty() {
         pills.push(PillItem {
-            label: "USB 接続中".into(),
+            label: gear.capabilities.join(" · "),
             tone: NoticeTone::Info,
         });
-    } else {
+    }
+    if gear.midi_ci_pe {
         pills.push(PillItem {
-            label: "未接続".into(),
-            tone: NoticeTone::Warning,
+            label: "MIDI 2.0 / CI-PE".into(),
+            tone: NoticeTone::Info,
+        });
+    } else if let Some(ref usb) = gear.usb_id {
+        pills.push(PillItem {
+            label: format!("USB {usb}"),
+            tone: NoticeTone::Info,
         });
     }
 
@@ -988,13 +1338,19 @@ fn build_gear_card(gear: &GearView, session: &RpeekSessionState, has_surface: bo
     ) {
         (Phase::Active, Some(owner)) if pres == PanePresence::Online => {
             pills.push(PillItem {
-                label: format!("Lease: {owner}"),
+                label: format!("Active: {owner}"),
                 tone: NoticeTone::Info,
             });
         }
         (Phase::Active | Phase::Releasing, Some(owner)) => {
             pills.push(PillItem {
-                label: format!("他アプリ使用中: {owner}"),
+                label: format!("使用中: {owner}"),
+                tone: NoticeTone::Warning,
+            });
+        }
+        (Phase::Waiting, Some(owner)) => {
+            pills.push(PillItem {
+                label: format!("起動待ち: {owner}"),
                 tone: NoticeTone::Warning,
             });
         }
@@ -1009,12 +1365,62 @@ fn build_gear_card(gear: &GearView, session: &RpeekSessionState, has_surface: bo
 
     if let Some(setup) = gear.current_setup {
         pills.push(PillItem {
-            label: format!("Setup #{setup}"),
+            label: format!("Setup #{}", setup + 1),
+            tone: NoticeTone::Info,
+        });
+    }
+    if let Some(ref midi_sum) = gear.last_midi_summary {
+        pills.push(PillItem {
+            label: format!("MIDI {midi_sum}"),
             tone: NoticeTone::Info,
         });
     }
 
+    let owner_label = gear.state.assignment.client_id.as_deref().unwrap_or("Off");
+    let subtitle = Some(format!(
+        "{} · 割当: {}",
+        friendly_kind_label(&gear.kind),
+        owner_label
+    ));
+
     let mut children = Vec::new();
+    let mut header_buttons = vec![ButtonItem {
+        id: format!("expand.{gid}"),
+        label: if expanded {
+            "▲ 1U に畳む".into()
+        } else if has_surface {
+            "▼ 展開 (4U Surface & 割当)".into()
+        } else {
+            "▼ 展開 (2U 割当 & 詳細)".into()
+        },
+        selected: expanded,
+        variant: ButtonVariant::Ghost,
+        action_id: format!("gear.toggle_expand:{gid}"),
+    }];
+    if expanded && can_move_up {
+        header_buttons.push(ButtonItem {
+            id: format!("move_up.{gid}"),
+            label: "↑ 上へ".into(),
+            selected: false,
+            variant: ButtonVariant::Ghost,
+            action_id: format!("rack.move_up:{gid}"),
+        });
+    }
+    if expanded && can_move_down {
+        header_buttons.push(ButtonItem {
+            id: format!("move_down.{gid}"),
+            label: "↓ 下へ".into(),
+            selected: false,
+            variant: ButtonVariant::Ghost,
+            action_id: format!("rack.move_down:{gid}"),
+        });
+    }
+    children.push(PaneNode::ButtonRow {
+        id: format!("rack.unit.bar.{gid}"),
+        label: None,
+        buttons: header_buttons,
+    });
+
     if let Some(ref err) = gear.error {
         children.push(PaneNode::KeyValue {
             label: "Driver".into(),
@@ -1030,34 +1436,184 @@ fn build_gear_card(gear: &GearView, session: &RpeekSessionState, has_surface: bo
         });
     }
 
-    let subtitle = if has_surface {
-        Some("Surface 操作は常時同期（排他 Raw MIDI を使う時のみ Lease ON）".into())
-    } else {
-        Some("排他 MIDI Lease を ON にすると VP から利用できます".into())
-    };
+    if let Some(ref pending) = session.pending_takeover
+        && pending.gear_id == gid
+    {
+        let target_label = pending
+            .target_client_id
+            .as_deref()
+            .unwrap_or(session.client_id.as_str());
+        children.push(PaneNode::ConfirmBanner {
+            id: format!("takeover.{}", pending.gear_id),
+            tone: NoticeTone::Warning,
+            message: format!(
+                "{} は現在 {} が使用中です。{} へ Lease を引き継ぎますか？",
+                pending.gear_name, pending.owner, target_label
+            ),
+            confirm_label: "引き継ぐ".into(),
+            confirm_action_id: format!("gear.takeover.confirm:{}", pending.gear_id),
+            cancel_label: "キャンセル".into(),
+            cancel_action_id: "gear.takeover.cancel".into(),
+        });
+    }
+
+    if expanded {
+        children.push(PaneNode::ButtonRow {
+            id: format!("routing.{gid}"),
+            label: Some("アプリ割当 (Cross-App Routing)".into()),
+            buttons: build_routing_buttons(gear, session, clients),
+        });
+
+        let offline_clients: Vec<ButtonItem> = clients
+            .iter()
+            .filter(|c| !c.connected && c.client_id != session.client_id)
+            .map(|c| ButtonItem {
+                id: format!("client.forget.{gid}.{}", c.client_id),
+                label: format!("✕ {} を履歴から削除", c.display_name),
+                selected: false,
+                variant: ButtonVariant::Danger,
+                action_id: format!("client.forget:{}", c.client_id),
+            })
+            .collect();
+        if !offline_clients.is_empty() {
+            children.push(PaneNode::ButtonRow {
+                id: format!("clients.forget.{gid}"),
+                label: Some("過去接続アプリ履歴の整理".into()),
+                buttons: offline_clients,
+            });
+        }
+
+        if assigned_to_us && !has_surface {
+            let midi_status = gear
+                .last_midi_summary
+                .as_deref()
+                .unwrap_or("入力待機中（パッド/鍵盤/ノブを触るとここに表示されます）");
+            children.push(PaneNode::KeyValue {
+                label: "VP MIDI Monitor".into(),
+                value: format!(
+                    "{midi_status} · scripts/midi/{gid}.luau を置くと VP アクションを割当可能"
+                ),
+                tone: Some(NoticeTone::Info),
+            });
+        }
+
+        if let Some(ref fw) = gear.firmware {
+            children.push(PaneNode::KeyValue {
+                label: "Firmware".into(),
+                value: fw.clone(),
+                tone: None,
+            });
+        }
+        if let Some(ref sn) = gear.serial {
+            children.push(PaneNode::KeyValue {
+                label: "Serial".into(),
+                value: sn.clone(),
+                tone: None,
+            });
+        }
+
+        if let Some(surf) = surface {
+            children.extend(build_surface_nodes(session, surf, gear_snapshot));
+        }
+
+        children.push(PaneNode::PromptInput {
+            id: format!("gear.rename.{gid}"),
+            placeholder: format!(
+                "カスタム型番で上書き（例: {} | {}）",
+                if gear.maker.is_empty() {
+                    "Maker"
+                } else {
+                    &gear.maker
+                },
+                if gear.model.is_empty() {
+                    &gear.state.name
+                } else {
+                    &gear.model
+                }
+            ),
+            submit_label: "型番保存".into(),
+            enabled: true,
+            last_reply: None,
+            action_id: format!("gear.rename:{gid}"),
+        });
+    }
 
     PaneNode::Card {
-        id: format!("gear.card.{}", gear.state.gear_id),
-        title: gear.state.name.clone(),
+        id: format!("gear.card.{gid}"),
+        title: gear.display_title(),
         subtitle,
         presence: Some(pres),
         pills,
         trailing_switch: Some(SwitchControl {
-            id: format!("gear.lease.{}", gear.state.gear_id),
-            label: "Lease".into(),
+            id: format!("gear.lease.{gid}"),
+            label: "VP".into(),
             checked: pres == PanePresence::Online || assigned_to_us,
             enabled: !gear.configuring,
-            action_id: format!("gear.lease:{}", gear.state.gear_id),
+            action_id: format!("gear.lease:{gid}"),
         }),
         children,
     }
 }
 
-fn build_surface_section(
+fn build_offline_bay_card(
+    gear: &GearView,
+    session: &RpeekSessionState,
+    clients: &[ClientEntry],
+) -> PaneNode {
+    let gid = gear.state.gear_id.as_str();
+    let owner_label = gear.state.assignment.client_id.as_deref().unwrap_or("Off");
+
+    let mut children = vec![
+        PaneNode::ButtonRow {
+            id: format!("offline.routing.{gid}"),
+            label: Some("次回接続時の事前割当".into()),
+            buttons: build_routing_buttons(gear, session, clients),
+        },
+        PaneNode::ButtonRow {
+            id: format!("offline.forget.{gid}"),
+            label: None,
+            buttons: vec![ButtonItem {
+                id: format!("gear.forget.{gid}"),
+                label: "台帳から削除 (Forget Gear)".into(),
+                selected: false,
+                variant: ButtonVariant::Danger,
+                action_id: format!("gear.forget:{gid}"),
+            }],
+        },
+    ];
+    if let Some(ref usb) = gear.usb_id {
+        children.insert(
+            0,
+            PaneNode::KeyValue {
+                label: "USB ID".into(),
+                value: usb.clone(),
+                tone: None,
+            },
+        );
+    }
+
+    PaneNode::Card {
+        id: format!("offline.card.{gid}"),
+        title: gear.display_title(),
+        subtitle: Some(format!(
+            "未接続 · {} · 予約割当: {owner_label}",
+            friendly_kind_label(&gear.kind)
+        )),
+        presence: Some(PanePresence::Offline),
+        pills: vec![PillItem {
+            label: "Offline".into(),
+            tone: NoticeTone::Warning,
+        }],
+        trailing_switch: None,
+        children,
+    }
+}
+
+fn build_surface_nodes(
     session: &RpeekSessionState,
     surface: &SurfaceViewInput<'_>,
     gear_snapshot: &GearSnapshot,
-) -> PaneSection {
+) -> Vec<PaneNode> {
     let mut nodes = Vec::new();
     let gear_id = surface.gear_id;
 
@@ -1306,13 +1862,7 @@ fn build_surface_section(
         action_id: format!("agent.ask:{gear_id}"),
     });
 
-    PaneSection {
-        id: "surface".into(),
-        title: Some(surface.spec.title.clone()),
-        collapsible: false,
-        default_collapsed: false,
-        nodes,
-    }
+    nodes
 }
 
 #[cfg(test)]
@@ -1354,6 +1904,16 @@ mod tests {
             current_setup: None,
             setup_owners: Default::default(),
             config_error: None,
+            maker: String::new(),
+            model: name.to_string(),
+            kind: "custom".to_string(),
+            capabilities: vec![],
+            usb_id: None,
+            serial: None,
+            firmware: None,
+            asset_id: None,
+            midi_ci_pe: false,
+            last_midi_summary: None,
         }
     }
 
@@ -1456,6 +2016,8 @@ mod tests {
                     None,
                 ),
             ],
+            clients: vec![],
+            rack: Default::default(),
         };
 
         let mut surfaces = BTreeMap::new();
@@ -1475,11 +2037,14 @@ mod tests {
             client_id: "vantage-point".into(),
             gear_session_id: "sess-vp".into(),
             selected_gear_id: Some("l6max".into()),
+            expanded_gears: BTreeSet::new(),
+            collapsed_gears: BTreeSet::new(),
             selected_section: SurfaceSectionTab::Faders,
             pending_takeover: Some(PendingTakeover {
                 gear_id: "l6max".into(),
                 gear_name: "ZOOM LiveTrak L6max".into(),
                 owner: "ladyland".into(),
+                target_client_id: Some("vantage-point".into()),
                 expected_revision: 3,
             }),
             last_agent_reply: Some("Ch 1 を -6.0 dB に設定しました".into()),
@@ -1497,26 +2062,20 @@ mod tests {
             })
         );
 
-        let gear_sec = pane
-            .sections
-            .iter()
-            .find(|s| s.id == "gears")
-            .expect("gears section");
         assert!(
-            gear_sec.nodes.iter().any(|n| matches!(
-                n,
-                PaneNode::ConfirmBanner { confirm_action_id, .. }
-                    if confirm_action_id == "gear.takeover.confirm:l6max"
-            )),
-            "expected takeover confirm banner"
+            pane.find_node(|n| match n {
+                PaneNode::ConfirmBanner {
+                    confirm_action_id, ..
+                } if confirm_action_id == "gear.takeover.confirm:l6max" => {
+                    Some(())
+                }
+                _ => None,
+            })
+            .is_some(),
+            "expected takeover confirm banner inside Main Rack"
         );
 
-        let surf_sec = pane
-            .sections
-            .iter()
-            .find(|s| s.id == "surface")
-            .expect("surface section");
-        let ch1_slider = surf_sec.nodes.iter().find_map(|n| match n {
+        let ch1_slider = pane.find_node(|n| match n {
             PaneNode::Slider {
                 id,
                 display_value,
@@ -1537,26 +2096,32 @@ mod tests {
             ))
         );
         assert!(
-            surf_sec
-                .nodes
-                .iter()
-                .any(|n| matches!(n, PaneNode::PromptInput { enabled: true, .. })),
+            pane.find_node(|n| match n {
+                PaneNode::PromptInput {
+                    id, enabled: true, ..
+                } if id == "agent.prompt.l6max" => {
+                    Some(())
+                }
+                _ => None,
+            })
+            .is_some(),
             "expected enabled Link prompt input"
         );
 
         // MasterScenes セクションへの切替で Scene 1..8 と Sound Pads が出ること
         session.selected_section = SurfaceSectionTab::MasterScenes;
         let master_pane = build_lnx_pane(&session, &gear_snap, &surfaces);
-        let master_sec = master_pane
-            .sections
-            .iter()
-            .find(|s| s.id == "surface")
-            .expect("surface section");
         assert!(
-            master_sec.nodes.iter().any(|n| matches!(
-                n,
-                PaneNode::ButtonRow { id, buttons, .. } if id == "selector.scene" && buttons.len() == 8
-            )),
+            master_pane
+                .find_node(|n| match n {
+                    PaneNode::ButtonRow { id, buttons, .. }
+                        if id == "selector.scene" && buttons.len() == 8 =>
+                    {
+                        Some(())
+                    }
+                    _ => None,
+                })
+                .is_some(),
             "expected 8 scene buttons in MasterScenes"
         );
 
@@ -1569,6 +2134,106 @@ mod tests {
             n,
             PaneNode::HostSlot { slot_id, .. } if slot_id == HOST_SLOT_MIDI_NAVIGATION
         )));
+    }
+
+    #[test]
+    fn build_lnx_pane_projects_offline_bay_cross_app_routing_and_client_forget() {
+        let mut fgdp = sample_gear_view("fgdp", "Yamaha FGDP-50", true, Phase::Off, None, None);
+        fgdp.maker = "Yamaha".into();
+        fgdp.model = "FGDP-50".into();
+        fgdp.kind = "pad_controller".into();
+        fgdp.capabilities = vec!["pads".into(), "audio".into()];
+        fgdp.usb_id = Some("0499:175d".into());
+
+        let mut minilab = sample_gear_view(
+            "minilab",
+            "Arturia MiniLab mkII",
+            false,
+            Phase::Off,
+            Some("darknight"),
+            None,
+        );
+        minilab.maker = "Arturia".into();
+        minilab.model = "MiniLab mkII".into();
+
+        let gear_snap = GearSnapshot {
+            protocol_version: 1,
+            server_epoch: "epoch-2".into(),
+            sequence: 3,
+            session_id: "sess-vp".into(),
+            service: Default::default(),
+            gears: vec![fgdp, minilab],
+            clients: vec![
+                ClientEntry {
+                    client_id: "ladyland".into(),
+                    display_name: "Ladyland".into(),
+                    connected: true,
+                },
+                ClientEntry {
+                    client_id: "darknight".into(),
+                    display_name: "DarkNight".into(),
+                    connected: false,
+                },
+            ],
+            rack: lnx_protocol::wire::RackView {
+                active_profile: "Studio".into(),
+                profiles: vec!["default".into(), "Studio".into()],
+                order: vec!["fgdp".into(), "minilab".into()],
+            },
+        };
+
+        let mut session = RpeekSessionState {
+            client_id: "vantage-point".into(),
+            gear_session_id: "sess-vp".into(),
+            ..Default::default()
+        };
+        session.expanded_gears.insert("fgdp".into());
+
+        let pane = build_lnx_pane(&session, &gear_snap, &BTreeMap::new());
+        // Cross-app assign button for Ladyland + past-client forget button for DarkNight
+        assert!(
+            pane.find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "routing.fgdp" => {
+                    buttons
+                        .iter()
+                        .any(|b| b.action_id == "gear.assign:fgdp:ladyland")
+                        .then_some(())
+                }
+                _ => None,
+            })
+            .is_some()
+        );
+        assert!(
+            pane.find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "clients.forget.fgdp" => {
+                    buttons
+                        .iter()
+                        .any(|b| b.action_id == "client.forget:darknight")
+                        .then_some(())
+                }
+                _ => None,
+            })
+            .is_some()
+        );
+        // Offline Bay section with ForgetGear button
+        let offline_sec = pane
+            .sections
+            .iter()
+            .find(|s| s.id == "offline_bay")
+            .expect("offline_bay section");
+        assert!(offline_sec.collapsible && offline_sec.default_collapsed);
+        assert!(
+            pane.find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "offline.forget.minilab" => {
+                    buttons
+                        .iter()
+                        .any(|b| b.action_id == "gear.forget:minilab")
+                        .then_some(())
+                }
+                _ => None,
+            })
+            .is_some()
+        );
     }
 
     #[test]

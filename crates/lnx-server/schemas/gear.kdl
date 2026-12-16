@@ -58,6 +58,45 @@ protocol "lnx-gear" version="1.0.0" {
             field "controls" type="json" required=#true
             returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
         }
+        request "AssignGear" {
+            field "gear_id" type="string" required=#true
+            field "client_id" type="string"
+            field "expected_revision" type="int" required=#true
+            field "takeover" type="bool"
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "ForgetGear" {
+            field "gear_id" type="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "ForgetClient" {
+            field "client_id" type="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "UpdateGearMeta" {
+            field "gear_id" type="string" required=#true
+            field "maker" type="string" required=#true
+            field "model" type="string" required=#true
+            field "kind" type="string" required=#true
+            field "capabilities" type="array" items="string"
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "ReorderRack" {
+            field "gear_ids" type="array" items="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "SaveRackProfile" {
+            field "name" type="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "SelectRackProfile" {
+            field "name" type="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
+        request "DeleteRackProfile" {
+            field "name" type="string" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
         event "Event" { field "kind" type="string" required=#true; }
     }
     channel "vp-rpeek" from="client" lifetime="persistent" {

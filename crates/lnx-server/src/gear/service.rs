@@ -178,6 +178,7 @@ fn service_info() -> lnx_protocol::wire::ServiceInfo {
 }
 
 pub fn snapshot(runtime: &Runtime, session: &str) -> Snapshot {
+    let ordered_ids = runtime.ordered_gear_ids();
     Snapshot {
         sequence: runtime
             .snapshot_sequence
@@ -186,10 +187,11 @@ pub fn snapshot(runtime: &Runtime, session: &str) -> Snapshot {
         server_epoch: runtime.broker.epoch().into(),
         session_id: session.into(),
         service: service_info(),
-        gears: runtime
-            .broker
-            .gears
-            .values()
+        clients: runtime.client_entries(),
+        rack: runtime.rack_view(),
+        gears: ordered_ids
+            .iter()
+            .filter_map(|gid| runtime.broker.gears.get(gid))
             .map(|device| {
                 let mut state = device.clone();
                 let binding = runtime
@@ -221,6 +223,7 @@ pub fn snapshot(runtime: &Runtime, session: &str) -> Snapshot {
                     ports = NativePorts::default();
                 }
                 let id = state.gear_id.clone();
+                let meta = runtime.gear_meta.get(&id).cloned().unwrap_or_default();
                 GearView {
                     state,
                     controls: vec![],
@@ -230,6 +233,16 @@ pub fn snapshot(runtime: &Runtime, session: &str) -> Snapshot {
                     current_setup: runtime.current_setup.get(&id).copied(),
                     setup_owners: runtime.setup_owners(&id),
                     config_error: runtime.config_errors.get(&id).cloned(),
+                    maker: meta.maker,
+                    model: meta.model,
+                    kind: meta.kind,
+                    capabilities: meta.capabilities,
+                    usb_id: meta.usb_id,
+                    serial: meta.serial,
+                    firmware: meta.firmware,
+                    asset_id: meta.asset_id,
+                    midi_ci_pe: meta.midi_ci_pe,
+                    last_midi_summary: runtime.last_midi_summaries.get(&id).cloned(),
                 }
             })
             .collect(),
@@ -384,6 +397,32 @@ fn dispatch(
                     .broker
                     .authorize_output(&request.gear_id, session, &request.lease_token)?;
                 anyhow::bail!("presentation adapter unavailable");
+            }
+            "AssignGear" => runtime.assign_gear(&serde_json::from_value(payload)?)?,
+            "ForgetGear" => {
+                let req: ForgetGear = serde_json::from_value(payload)?;
+                runtime.forget_gear(&req.gear_id)?;
+            }
+            "ForgetClient" => {
+                let req: ForgetClient = serde_json::from_value(payload)?;
+                runtime.forget_client(&req.client_id)?;
+            }
+            "UpdateGearMeta" => runtime.update_gear_meta(&serde_json::from_value(payload)?)?,
+            "ReorderRack" => {
+                let req: ReorderRack = serde_json::from_value(payload)?;
+                runtime.reorder_rack(&req.gear_ids)?;
+            }
+            "SaveRackProfile" => {
+                let req: SaveRackProfile = serde_json::from_value(payload)?;
+                runtime.save_rack_profile(&req.name)?;
+            }
+            "SelectRackProfile" => {
+                let req: SelectRackProfile = serde_json::from_value(payload)?;
+                runtime.select_rack_profile(&req.name)?;
+            }
+            "DeleteRackProfile" => {
+                let req: DeleteRackProfile = serde_json::from_value(payload)?;
+                runtime.delete_rack_profile(&req.name)?;
             }
             _ => anyhow::bail!("unknown method"),
         }

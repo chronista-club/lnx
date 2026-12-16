@@ -3,7 +3,7 @@ import SwiftUI
 /// サーバ未接続時のスタンドアロン・スタジオ＆接続ハブ画面（iOS / iPadOS）。
 /// 外部 Mac サーバや物理 MIDI 機材が無い環境（初回起動や App Review）でも、その場で：
 /// 1) 内蔵マイク／タッチ連動のリアルタイム・サウンドウェーブ（Open and Create）
-/// 2) Gear & Desk 実寸スタジオ配置プランナー（ROTO-CONTROL 等 11 機種）
+/// 2) Gear & Rack 自動認識カタログ & プロファイル（ROTO-CONTROL / FGDP-50 等）
 /// 3) Mac 連携オンボーディングと手動 QR ペアリング
 /// をすべて操作でき、同じ LAN に lnx サーバが見つかれば自動でライブ接続画面へ昇格する。
 struct ConnectingView: View {
@@ -16,7 +16,7 @@ struct ConnectingView: View {
 
     private var langSettings: LanguageSettings { .shared }
     @State private var wave = AudioWaveController()
-    @State private var showingGearDesk = false
+    @State private var showingGearRack = false
     @State private var showingSurfaceConsole = false
     @State private var showingManualPairing = false
 
@@ -40,8 +40,8 @@ struct ConnectingView: View {
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
         }
-        .sheet(isPresented: $showingGearDesk) {
-            GearDeskView { showingGearDesk = false }
+        .sheet(isPresented: $showingGearRack) {
+            GearRackView { showingGearRack = false }
                 .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showingSurfaceConsole) {
@@ -130,11 +130,11 @@ struct ConnectingView: View {
             surfaceConsoleActionButton
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    gearDeskActionButton
+                    gearRackActionButton
                     manualPairActionButton
                 }
                 VStack(spacing: 10) {
-                    gearDeskActionButton
+                    gearRackActionButton
                     manualPairActionButton
                 }
             }
@@ -170,14 +170,14 @@ struct ConnectingView: View {
         .accessibilityIdentifier("standalone.surfaceConsole")
     }
 
-    private var gearDeskActionButton: some View {
+    private var gearRackActionButton: some View {
         Button {
-            showingGearDesk = true
+            showingGearRack = true
         } label: {
             HStack(spacing: 10) {
                 Icon.view(.appWindow, size: 18)
                     .foregroundStyle(Color.accentColor)
-                Text(L10n.exploreGearDeskButton(count: GearCatalog.entries.count, in: lang))
+                Text(L10n.exploreGearRackButton(count: GearCatalog.entries.count, in: lang))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -196,7 +196,7 @@ struct ConnectingView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("standalone.gearDesk")
+        .accessibilityIdentifier("standalone.gearRack")
     }
 
     private var manualPairActionButton: some View {

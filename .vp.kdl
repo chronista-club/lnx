@@ -1,2 +1,9 @@
 name "Lnx"
 icon "apps/ios/LnxCreare/Resources/Assets.xcassets/AppIcon.appiconset"
+// R-Peek Chains / `vp chain` の明示定義（design 98）
+chain "scripts/chains/app-swap.luau"
+chain "scripts/chains/check.luau"
+
+creo {
+    atlas "lnx"
+}

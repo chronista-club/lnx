@@ -52,14 +52,19 @@ plugin "lnx" title="Lnx" icon="plugs-connected" shortcut="cmd-shift-d" protocol-
 - クライアント（`vp-app`）は最初に `Hello { protocol_version: 1, client_id, display_name, auth_token }` を送り、`auth_token` 不一致または `protocol_version != 1` の場合は接続を拒否する。
 - `Hello` 成功後は初期 `PaneSnapshot` を返し、以降 `GearRuntime`（接続・Lease・ROTO Setup）または `ConsoleHub`（実機 MIDI 受信・他端末操作・KDL/Luau ホットリロード）に変化があるたび `PaneChanged` イベントをプッシュする。`PaneSnapshot.revision` は各 `vp-rpeek` 接続ストリーム内で `1` から始まる単調増加カウンタである。
 
-### REQ-RPEEK-003: 宣言的 `PaneSnapshot` と双方向 `DispatchAction`
+### REQ-RPEEK-003: 宣言的 `PaneSnapshot`（統一 Rack 投影）と双方向 `DispatchAction`
 
-- `Lnx` Pane は上から順に以下を 1 ペインで表現する：
-  1. **Gear 選択 & Lease カード**: 認識中 Gear の切替 `Chips`、選択中 Gear の `PresenceDot`・状態 `Pill`・ワンタップ Lease `Switch`（他アプリ保持中の ON 操作時は即座に奪わず `ConfirmBanner` で Takeover 確認を出す）。
-  2. **Gear Surface 操作卓**: 選択中 Gear が `ConsoleHub` Surface（例: `l6max`）を持つ場合、`Faders` / `EQ · Pan` / `Sends` / `Master · Scene` の `Segmented` 切替と、テーパー計算済み表示値（`-6.0 dB` / `-∞ dB` / `C` 等）およびインライン `Mute` トグル付きの `Slider`・`ButtonRow`（Scene / Pad）を並べる。
-  3. **Quick `"リンク"` 指示バー**: `PromptInput` から自然言語テキストを `ConsoleHub::ask_agent` へ中継し、応答サマリを表示する。
+- `Lnx` Pane は [spec 05](05-plug-identify-and-rack.md) の統一 **Rack（`1U → 2U–4U` インライン展開モジュール）** に従い、上から順に以下を 1 ペインで表現する：
+  1. **Rack Profile バー（`rack_profiles`）**: プロファイル切替 `Chips`（`default` および保存済みプロファイル）、現在の並び順・アプリ割当一式を名前付き保存する `PromptInput`（`rack.profile.save`）、およびカスタムプロファイル削除ボタン（`rack.profile.delete:<name>`）。
+  2. **Main Rack（`gears`）**: 現在接続中の全 Gear（`present == true`）を `rack.order` 順に **`1U` Rack Unit `Card`**（`PresenceDot`、`Maker Model` 型番プレート、種別・capability・USB `VID:PID` / `MIDI-CI PE`・ライブ `last_midi_summary` の `Pill`、ワンタップ VP Lease `Switch`）として縦積み表示する。`[展開]`（`gear.toggle_expand:<id>`）を開くとカード内部が `2U–4U` 相当へインライン展開し、以下を操作できる：
+     - **全アプリ間の割当切替（`gear.assign:<id>:<client_id|off>`）** と、他アプリ保持中の競合時 `ConfirmBanner`（Takeover 確認）。
+     - **過去接続アプリ履歴の個別削除ボタン（`client.forget:<client_id>`）**（オフライン履歴アプリのみ削除可）。
+     - **上下スロット並び替え（`rack.move_up:<id>` / `rack.move_down:<id>`）** とカスタム型番上書き（`gear.rename:<id>`）。
+     - **インライン Gear Surface 操作卓 & `"リンク"` 指示バー**: 対象 Gear が `ConsoleHub` Surface（例: `l6max`）を持つ場合、`Faders` / `EQ · Pan` / `Sends` / `Master` の `Segmented` 切替、インライン `Mute` 付き `Slider`、Scene / Pad `ButtonRow`、自然言語 `"リンク"` `PromptInput` を当該 Rack モジュール内にインライン展開する。Surface スクリプト未作成の機材を VP に割り当てた場合もライブ MIDI モニタ行を表示する。
+  3. **Offline Bay（`offline_bay`、既定折りたたみ）**: 過去に接続された未接続 Gear（`present == false`）を下部に分離し、事前アプリ割当と台帳からの完全削除ボタン（`gear.forget:<id>`）を提供する。
   4. **VP Host Slot（`vp.midi_navigation`）**: `HostSlot` ノードにより、旧 L-Peek `Devices` の MIDI Lane Pins（`#1..#8`）と VP Luau スクリプト状態を同一ペイン末尾の折りたたみセクションとして合流させる。
 
 ## Status log
 
 - 2026-12-15: `crates/lnx-vp-plugin`・`lnx-client::RpeekClient`・`lnx-server` `"vp-rpeek"` チャネル実装に伴い Active 昇格（`mem_1Ci22EfJdByiBi5Ybr1Zga`）。
+- 2026-12-17: [spec 05](05-plug-identify-and-rack.md) に合わせ Main Rack（`1U → 2U–4U` インライン展開）・クロスアプリ割当・過去アプリ履歴削除・Offline Bay・Rack Profile 対応へ拡張（`mem_1Ci5zR44QVXb8J6hKFCdhD`）。

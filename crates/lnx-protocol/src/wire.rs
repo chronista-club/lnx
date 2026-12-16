@@ -64,6 +64,122 @@ pub struct GearView {
     /// 設定ポートの用事が失敗した理由（他のプロセスがポートを開いている など）
     #[serde(default)]
     pub config_error: Option<String>,
+    #[serde(default)]
+    pub maker: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default)]
+    pub midi_ci_pe: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_midi_summary: Option<String>,
+}
+
+impl GearView {
+    pub fn display_title(&self) -> String {
+        if !self.maker.is_empty() && !self.model.is_empty() {
+            if self
+                .model
+                .to_ascii_lowercase()
+                .starts_with(&self.maker.to_ascii_lowercase())
+            {
+                self.model.clone()
+            } else {
+                format!("{} {}", self.maker, self.model)
+            }
+        } else if !self.model.is_empty() {
+            self.model.clone()
+        } else {
+            self.state.name.clone()
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientEntry {
+    pub client_id: String,
+    pub display_name: String,
+    pub connected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RackView {
+    #[serde(default)]
+    pub active_profile: String,
+    #[serde(default)]
+    pub profiles: Vec<String>,
+    #[serde(default)]
+    pub order: Vec<String>,
+}
+
+impl Default for RackView {
+    fn default() -> Self {
+        Self {
+            active_profile: "default".to_string(),
+            profiles: vec!["default".to_string()],
+            order: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AssignGear {
+    pub gear_id: String,
+    pub client_id: Option<String>,
+    pub expected_revision: u64,
+    #[serde(default)]
+    pub takeover: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ForgetGear {
+    pub gear_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ForgetClient {
+    pub client_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UpdateGearMeta {
+    pub gear_id: String,
+    pub maker: String,
+    pub model: String,
+    pub kind: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReorderRack {
+    pub gear_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SaveRackProfile {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SelectRackProfile {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DeleteRackProfile {
+    pub name: String,
 }
 
 /// 自分の setup を登録する。空の配列で取り消し。他のアプリの setup は取れない
@@ -207,6 +323,10 @@ pub struct Snapshot {
     pub gears: Vec<GearView>,
     #[serde(default)]
     pub service: ServiceInfo,
+    #[serde(default)]
+    pub clients: Vec<ClientEntry>,
+    #[serde(default)]
+    pub rack: RackView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -432,8 +552,20 @@ mod tests {
                 ]
                 .into(),
                 config_error: None,
+                maker: String::new(),
+                model: String::new(),
+                kind: String::new(),
+                capabilities: vec![],
+                usb_id: None,
+                serial: None,
+                firmware: None,
+                asset_id: None,
+                midi_ci_pe: false,
+                last_midi_summary: None,
             }],
             service: ServiceInfo::default(),
+            clients: vec![],
+            rack: RackView::default(),
         };
         let got = serde_json::to_string_pretty(&snapshot).unwrap();
         let back: Snapshot = serde_json::from_str(&got).unwrap();

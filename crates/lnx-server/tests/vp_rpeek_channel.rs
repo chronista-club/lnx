@@ -94,13 +94,7 @@ async fn vp_rpeek_connects_via_manifest_controls_l6max_surface_and_receives_hard
         .unwrap();
     assert!(reply.ok, "apply fader failed: {:?}", reply.error);
 
-    let surf_sec = reply
-        .pane
-        .sections
-        .iter()
-        .find(|s| s.id == "surface")
-        .expect("surface section");
-    let ch1_display = surf_sec.nodes.iter().find_map(|n| match n {
+    let ch1_display = reply.pane.find_node(|n| match n {
         PaneNode::Slider {
             id, display_value, ..
         } if id == "track.1.volume" => Some(display_value.clone()),
@@ -117,17 +111,10 @@ async fn vp_rpeek_connects_via_manifest_controls_l6max_surface_and_receives_hard
     let pushed = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let ev = rpeek.recv_event().await.unwrap();
-            let muted = ev
-                .pane
-                .sections
-                .iter()
-                .find(|s| s.id == "surface")
-                .and_then(|sec| {
-                    sec.nodes.iter().find_map(|n| match n {
-                        PaneNode::Slider { id, muted, .. } if id == "track.1.volume" => *muted,
-                        _ => None,
-                    })
-                });
+            let muted = ev.pane.find_node(|n| match n {
+                PaneNode::Slider { id, muted, .. } if id == "track.1.volume" => *muted,
+                _ => None,
+            });
             if muted == Some(true) {
                 return ev;
             }
@@ -225,19 +212,13 @@ async fn vp_rpeek_coexists_with_vp_daemon_gear_session_and_handles_takeover_conf
         .unwrap();
     let has_banner = conflict_reply
         .pane
-        .sections
-        .iter()
-        .find(|s| s.id == "gears")
-        .unwrap()
-        .nodes
-        .iter()
-        .any(|n| {
-            matches!(
-                n,
-                PaneNode::ConfirmBanner { confirm_action_id, .. }
-                    if confirm_action_id == "gear.takeover.confirm:roto"
-            )
-        });
+        .find_node(|n| match n {
+            PaneNode::ConfirmBanner {
+                confirm_action_id, ..
+            } if confirm_action_id == "gear.takeover.confirm:roto" => Some(()),
+            _ => None,
+        })
+        .is_some();
     assert!(
         has_banner,
         "expected takeover confirmation banner on conflict"
@@ -493,4 +474,146 @@ async fn vp_rpeek_ask_agent_relays_to_console_responder_and_binary_writes_manife
         .args(["-TERM", &child.id().to_string()])
         .status();
     let _ = child.wait();
+}
+
+#[tokio::test]
+async fn vp_rpeek_rack_actions_route_any_gear_across_apps_forget_history_and_manage_profiles() {
+    use lnx_gear::catalog::{Catalog, HardwareFingerprint};
+
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = Catalog::builtin();
+    let fgdp_ident = catalog.identify(
+        &HardwareFingerprint {
+            usb_vid_pid: Some((0x0499, 0x175d)),
+            manufacturer: Some("Yamaha Corporation".into()),
+            device_model: Some("Finger Drum Pad".into()),
+            ..Default::default()
+        },
+        None,
+    );
+    let minilab_ident = catalog.identify(
+        &HardwareFingerprint {
+            usb_vid_pid: Some((0x1c75, 0x0289)),
+            manufacturer: Some("Arturia".into()),
+            device_model: Some("MiniLab mkII".into()),
+            ..Default::default()
+        },
+        None,
+    );
+
+    let mut rt = Runtime::new(
+        Broker::new("test-epoch-rack"),
+        SettingsStore::new(dir.path()),
+    )
+    .unwrap();
+    rt.upsert_discovered_gear("fgdp", &fgdp_ident, true);
+    rt.upsert_discovered_gear("minilab", &minilab_ident, false);
+    let service = Service::start_with_console(rt, None).await.unwrap();
+
+    // Connect Ladyland on gear channel
+    let (ladyland, _) = Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "ladyland".into(),
+            display_name: "Ladyland".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    // Connect VP R-Peek
+    let (rpeek, pane0) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // FGDP-50 is mounted in Main Rack with title "Yamaha FGDP-50" and enabled VP switch!
+    let fgdp_title = pane0.find_node(|n| match n {
+        PaneNode::Card {
+            id,
+            title,
+            trailing_switch: Some(sw),
+            ..
+        } if id == "gear.card.fgdp" && sw.enabled => Some(title.clone()),
+        _ => None,
+    });
+    assert_eq!(fgdp_title.as_deref(), Some("Yamaha FGDP-50"));
+
+    // Route FGDP-50 across apps to Ladyland from R-Peek!
+    let assign_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.assign:fgdp:ladyland".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(assign_reply.ok, "assign failed: {:?}", assign_reply.error);
+    let snap = ladyland.snapshot().await.unwrap();
+    assert_eq!(
+        snap.gears
+            .iter()
+            .find(|g| g.state.gear_id == "fgdp")
+            .unwrap()
+            .state
+            .assignment
+            .client_id
+            .as_deref(),
+        Some("ladyland")
+    );
+
+    // Pre-assign offline minilab to past app "darknight", then forget "darknight" and forget "minilab"
+    let r1 = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.assign:minilab:darknight".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(r1.ok);
+
+    let r2 = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "client.forget:darknight".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(r2.ok);
+
+    let r3 = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "rack.profile.save".into(),
+            value: ActionValue::Text("Live".into()),
+        })
+        .await
+        .unwrap();
+    assert!(r3.ok);
+
+    let r4 = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.forget:minilab".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(r4.ok);
+    assert!(
+        r4.pane.sections.iter().all(|s| s.id != "offline_bay"),
+        "offline_bay disappears once all unplugged gears are forgotten"
+    );
+
+    rpeek.close().await.unwrap();
+    ladyland.close().await.unwrap();
+    service.shutdown().await.unwrap();
 }

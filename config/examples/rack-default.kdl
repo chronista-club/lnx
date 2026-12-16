@@ -1,0 +1,20 @@
+// lnx Rack — スロット並び順とプロファイル別アプリ割り当て（KDL v2 / rack.kdl 設定例）
+active-profile "default"
+
+profile "default" {
+    unit "fgdp" assign="vantage-point"
+    unit "roto" assign="ladyland"
+    unit "keystage" assign="ladyland"
+    unit "l6max"
+    unit "xtouch"
+    unit "nanokontrol"
+    unit "maru"
+}
+
+profile "Studio" {
+    unit "l6max"
+    unit "roto" assign="vantage-point"
+    unit "fgdp" assign="ladyland"
+    unit "keystage" assign="darknight"
+    unit "xtouch" assign="ladyland"
+}

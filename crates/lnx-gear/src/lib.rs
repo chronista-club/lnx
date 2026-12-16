@@ -10,10 +10,12 @@
 //! - [`roto_serial`] — ROTO-CONTROL の USB Serial API フレーミング・setup 変換
 //! - [`keystage`] — KORG Keystage の接続モード解除フレーム
 
+pub mod catalog;
 pub mod gear_input;
 pub mod gear_profile;
 pub mod keystage;
 pub mod l6max;
+pub mod midi_identify;
 pub mod roto_palette;
 pub mod roto_serial;
 

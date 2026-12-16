@@ -102,7 +102,7 @@ struct CockpitHeaderSnapshot: Sendable, Equatable {
     }
 }
 
-enum DeskGearLiveState: Sendable, Equatable {
+enum RackUnitLiveState: Sendable, Equatable {
     case active(holder: String)
     case waiting(assignedTo: String?)
     case releasing(to: String?)
@@ -136,63 +136,58 @@ enum DeskGearLiveState: Sendable, Equatable {
     }
 }
 
-struct DeskGearTile: Sendable, Equatable, Identifiable {
-    var id: String
-    var maker: String?
-    var model: String
-    var placement: DeskGearPlacement
-    var widthMM: Double
-    var depthMM: Double
-    var heightMM: Double
-    var liveState: DeskGearLiveState
-    var note: String?
+struct RackPartition: Sendable, Equatable {
+    var mainRack: [GearRow]
+    var offlineBay: [GearRow]
+    var orderedIDs: [String]
 }
 
-func deskGearTiles(desk: DeskLayout, rows: [GearRow]) -> [DeskGearTile] {
-    let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
-    return desk.gears.map { placed in
-        let entry = GearCatalog.entry(for: placed.id)
-        let row = byID[placed.id]
-        let liveState: DeskGearLiveState
-        if let row {
-            if row.tone == .attention {
-                liveState = .attention
-            } else if row.presence != "挿さっている" {
-                liveState = .absent
-            } else {
-                switch gearPhaseTone(row.phase) {
-                case .active:
-                    liveState = .active(holder: row.holder)
-                case .waiting:
-                    liveState = .waiting(assignedTo: row.assignment == "なし" ? nil : row.assignment)
-                case .releasing:
-                    let prefix = "releasing → "
-                    let target = row.phase.hasPrefix(prefix)
-                        ? String(row.phase.dropFirst(prefix.count))
-                        : nil
-                    liveState = .releasing(to: target)
-                case .error:
-                    liveState = .attention
-                case .off:
-                    liveState = .presentIdle
-                }
-            }
-        } else {
-            liveState = .absent
-        }
-
-        return DeskGearTile(
-            id: placed.id,
-            maker: row?.maker ?? entry?.maker,
-            model: row?.model ?? entry?.model ?? placed.id,
-            placement: placed,
-            widthMM: entry?.widthMM ?? 120,
-            depthMM: entry?.depthMM ?? 90,
-            heightMM: entry?.heightMM ?? 40,
-            liveState: liveState,
-            note: row?.note
-        )
+func rackUnitLiveState(for row: GearRow) -> RackUnitLiveState {
+    if row.tone == .attention {
+        return .attention
     }
+    if row.presence != "挿さっている" {
+        return .absent
+    }
+    switch gearPhaseTone(row.phase) {
+    case .active:
+        return .active(holder: row.holder)
+    case .waiting:
+        return .waiting(assignedTo: row.assignment == "なし" ? nil : row.assignment)
+    case .releasing:
+        let prefix = "releasing → "
+        let target = row.phase.hasPrefix(prefix)
+            ? String(row.phase.dropFirst(prefix.count))
+            : nil
+        return .releasing(to: target)
+    case .error:
+        return .attention
+    case .off:
+        return .presentIdle
+    }
+}
+
+/// Snapshot の `rack.order` に従って Main Rack（接続中）と Offline Bay（未接続）に分割する純粋関数
+func partitionRackUnits(rows: [GearRow], rackOrder: [String]) -> RackPartition {
+    var byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+    var orderedRows: [GearRow] = []
+    for gid in rackOrder {
+        if let found = byID.removeValue(forKey: gid) {
+            orderedRows.append(found)
+        }
+    }
+    // rackOrder に未掲載の機材は元の rows 順（attention -> present -> name）を維持して末尾に補完
+    for row in rows where byID[row.id] != nil {
+        orderedRows.append(row)
+    }
+
+    let main = orderedRows.filter { $0.presence == "挿さっている" }
+    let offline = orderedRows.filter { $0.presence != "挿さっている" }
+    return RackPartition(
+        mainRack: main,
+        offlineBay: offline,
+        orderedIDs: orderedRows.map(\.id)
+    )
 }
 
 func cockpitToggledGearID(current: String?, tapped: String) -> String? {
