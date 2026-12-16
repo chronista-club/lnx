@@ -1,6 +1,15 @@
 #if os(macOS)
 import Foundation
+import LnxClient
 import Observation
+
+struct CockpitTakeoverPrompt: Sendable, Equatable {
+    var gearID: String
+    var gearName: String
+    var currentOwner: String
+    var targetClientID: String?
+    var expectedRevision: UInt64
+}
 
 /// 同梱した lnx-server の出し入れ。実物は BundledServer（SMAppService + launchctl）、テストは偽物
 @MainActor
@@ -43,6 +52,9 @@ final class ServerMenuModel {
     private(set) var lastError: String?
     private(set) var busy = false
     private(set) var gearRows: [GearRow] = []
+    private(set) var clients: [ClientEntry] = []
+    private(set) var rackView = RackView()
+    private(set) var pendingTakeover: CockpitTakeoverPrompt?
     private(set) var gearSummary = GearSummary(present: 0, releasingStuck: 0, errors: 0)
     private(set) var gearServiceVersion: String?
     private(set) var gearServiceExecutable: String?
@@ -160,6 +172,8 @@ final class ServerMenuModel {
         tracing = GearTrace.isOn()
         if let probed {
             gearRows = gearStatusRows(probed.gears)
+            clients = probed.clients
+            rackView = probed.rack
             gearSummary = probed.summary
             gearServiceVersion = probed.serviceVersion
             let normalizedExec = probed.serviceExecutable.map {
@@ -200,6 +214,9 @@ final class ServerMenuModel {
             }
         } else {
             gearRows = []
+            clients = []
+            rackView = RackView()
+            pendingTakeover = nil
             gearSummary = GearSummary(present: 0, releasingStuck: 0, errors: 0)
             gearServiceVersion = nil
             gearServiceExecutable = nil
@@ -229,6 +246,120 @@ final class ServerMenuModel {
             try await self.refusePortTaken()
             try await self.reRegister()
         }
+    }
+
+    // MARK: - Rack & Cross-App Routing Actions
+
+    func assignGear(_ row: GearRow, to targetClientID: String?, takeover: Bool = false) async {
+        do {
+            try await gearProbe.assignGear(
+                gearID: row.id,
+                clientID: targetClientID,
+                expectedRevision: row.revision,
+                takeover: takeover
+            )
+            pendingTakeover = nil
+            lastError = nil
+            await refresh()
+        } catch let remote as ProtocolFailure where remote.code == "conflict" && !takeover {
+            pendingTakeover = CockpitTakeoverPrompt(
+                gearID: row.id,
+                gearName: row.name,
+                currentOwner: row.holder == "—" ? row.assignment : row.holder,
+                targetClientID: targetClientID,
+                expectedRevision: row.revision
+            )
+        } catch {
+            lastError = error.localizedDescription
+            await refresh()
+        }
+    }
+
+    func confirmPendingTakeover() async {
+        guard let prompt = pendingTakeover else { return }
+        let rev = gearRows.first(where: { $0.id == prompt.gearID })?.revision ?? prompt.expectedRevision
+        do {
+            try await gearProbe.assignGear(
+                gearID: prompt.gearID,
+                clientID: prompt.targetClientID,
+                expectedRevision: rev,
+                takeover: true
+            )
+            pendingTakeover = nil
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        await refresh()
+    }
+
+    func cancelPendingTakeover() {
+        pendingTakeover = nil
+    }
+
+    func forgetGear(_ gearID: String) async {
+        await mutateRack {
+            try await self.gearProbe.forgetGear(gearID: gearID)
+        }
+    }
+
+    func forgetClient(_ clientID: String) async {
+        await mutateRack {
+            try await self.gearProbe.forgetClient(clientID: clientID)
+        }
+    }
+
+    func updateGearMeta(gearID: String, maker: String, model: String, kind: String, capabilities: [String]) async {
+        await mutateRack {
+            try await self.gearProbe.updateGearMeta(
+                gearID: gearID,
+                maker: maker,
+                model: model,
+                kind: kind,
+                capabilities: capabilities
+            )
+        }
+    }
+
+    func moveGearInRack(gearID: String, delta: Int, currentOrder: [String]) async {
+        var order = currentOrder
+        guard let idx = order.firstIndex(of: gearID) else { return }
+        let next = min(max(0, idx + delta), max(0, order.count - 1))
+        guard next != idx else { return }
+        order.swapAt(idx, next)
+        await mutateRack {
+            try await self.gearProbe.reorderRack(gearIDs: order)
+        }
+    }
+
+    func saveRackProfile(_ name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        await mutateRack {
+            try await self.gearProbe.saveRackProfile(name: trimmed)
+        }
+    }
+
+    func selectRackProfile(_ name: String) async {
+        await mutateRack {
+            try await self.gearProbe.selectRackProfile(name: name)
+        }
+    }
+
+    func deleteRackProfile(_ name: String) async {
+        await mutateRack {
+            try await self.gearProbe.deleteRackProfile(name: name)
+        }
+    }
+
+    private func mutateRack(_ op: @MainActor () async throws -> Void) async {
+        do {
+            try await op()
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        await refresh()
     }
 
     private func refuseLegacy() throws {

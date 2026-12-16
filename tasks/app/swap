@@ -1,0 +1,204 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="VP Chains / CLI 用の 4 段 App Swap（preflight → build → swap → launch で ~/Applications/LnxCreare.app と常駐 lnx-server を更新）"
+
+require "fileutils"
+require "json"
+require "optparse"
+require_relative "../_lib/lnx"
+
+PHASES = %w[preflight build swap launch].freeze
+SERVICE_LABEL = "tech.anycreative.lnx-server"
+
+selected_phase = nil
+OptionParser.new do |opts|
+  opts.banner = "Usage: mise run app:swap [-- --phase <preflight|build|swap|launch>]"
+  opts.on("--phase PHASE", PHASES, "Run a single swap phase (#{PHASES.join(', ')})") do |p|
+    selected_phase = p
+  end
+end.parse!(ARGV)
+
+abort("app:swap は macOS 専用です") unless RUBY_PLATFORM.include?("darwin")
+
+apps_dir = ENV.fetch("LNX_MAC_APPS") { File.join(Dir.home, "Applications") }
+FileUtils.mkdir_p(apps_dir)
+apps_dir = File.realpath(apps_dir)
+dest = File.join(apps_dir, "LnxCreare.app")
+staging = "#{dest}.new"
+backup = "#{dest}.prev"
+executable = File.join(dest, "Contents", "MacOS", "LnxCreare")
+server_exec = File.join(dest, "Contents", "MacOS", "lnx-server")
+
+def read_versions
+  cargo_toml = File.read(File.join(Lnx::ROOT, "Cargo.toml"))
+  cargo_version = cargo_toml[/^version\s*=\s*"([^"]+)"/, 1] || abort("Cargo.toml の version が読めません")
+  build_version = `git -C #{Lnx::ROOT.shellescape} rev-list --count HEAD 2>/dev/null`.strip
+  build_version = "1" if build_version.empty?
+  [cargo_version, build_version]
+end
+
+def developer_id_identity
+  `security find-identity -v -p codesigning 2>/dev/null`
+    .lines
+    .grep(/Developer ID Application/)
+    .first
+    &.slice(/"([^"]+)"/, 1)
+end
+
+def run_preflight(dest)
+  cargo_version, build_version = read_versions
+  dev_id = developer_id_identity
+  puts "[preflight] version=#{cargo_version} (#{build_version}) target=#{dest}"
+  puts "[preflight] signing=#{dev_id || 'Xcode Automatic'}"
+  Lnx.run("xcodegen", "generate", chdir: Lnx::IOS_DIR)
+end
+
+def run_build(staging)
+  cargo_version, build_version = read_versions
+  Lnx.run(
+    "xcodebuild",
+    "-project", "LnxCreare.xcodeproj",
+    "-scheme", "LnxCreare",
+    "-configuration", "Release",
+    "-destination", "platform=macOS,arch=arm64",
+    "-derivedDataPath", "build-mac",
+    "MARKETING_VERSION=#{cargo_version}",
+    "CURRENT_PROJECT_VERSION=#{build_version}",
+    "-quiet", "build",
+    chdir: Lnx::IOS_DIR
+  )
+  built = File.join(Lnx::IOS_DIR, "build-mac", "Build", "Products", "Release", "LnxCreare.app")
+  abort("ビルド成果物が見つかりません: #{built}") unless File.directory?(built)
+
+  FileUtils.rm_rf(staging)
+  Lnx.run("ditto", built, staging)
+
+  dev_id = developer_id_identity
+  if dev_id && !dev_id.empty?
+    puts "[build] Developer ID で署名: #{dev_id}"
+    contents = File.join(staging, "Contents")
+    spk = File.join(contents, "Frameworks", "Sparkle.framework", "Versions", "B")
+    ent = File.join(Lnx::IOS_DIR, "Entitlements", "LnxCreare-HardenedRuntime-macOS.entitlements")
+    Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(spk, "XPCServices", "Installer.xpc"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, "--preserve-metadata=entitlements", File.join(spk, "XPCServices", "Downloader.xpc"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(spk, "Autoupdate"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(spk, "Updater.app"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(contents, "Frameworks", "Sparkle.framework"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--identifier", SERVICE_LABEL, "--sign", dev_id, File.join(contents, "MacOS", "lnx-server"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--entitlements", ent, "--sign", dev_id, File.join(contents, "MacOS", "LnxCreare"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--entitlements", ent, "--sign", dev_id, staging)
+  end
+
+  Lnx.run(File.join(Lnx::ROOT, "scripts", "verify-macos-rpaths.sh"), staging)
+  puts "[build] staged & verified: #{staging}"
+end
+
+def running_app_pids(executable)
+  `ps -axo pid=,args=`.lines.filter_map do |line|
+    pid, args = line.strip.split(" ", 2)
+    pid.to_i if args == executable || args&.start_with?("#{executable} ")
+  end
+end
+
+def run_swap(staging, dest, backup, executable)
+  abort("ステージング済みの #{staging} がありません（先に build フェーズを実行してください）") unless File.directory?(staging)
+
+  pids = running_app_pids(executable)
+  unless pids.empty?
+    puts "[swap] 起動中の #{dest} (pid #{pids.join(', ')}) を終了します"
+    pids.each { |pid| Process.kill("TERM", pid) rescue nil }
+    deadline = Time.now + 5
+    sleep 0.1 while Time.now < deadline && pids.any? { |pid| Lnx.alive?(pid) }
+    pids.select { |pid| Lnx.alive?(pid) }.each do |pid|
+      puts "[swap] 応答がないため KILL (pid #{pid})"
+      Process.kill("KILL", pid) rescue nil
+    end
+  end
+
+  FileUtils.rm_rf(backup)
+  File.rename(dest, backup) if File.exist?(dest)
+  begin
+    File.rename(staging, dest)
+  rescue StandardError => e
+    File.rename(backup, dest) if !File.exist?(dest) && File.exist?(backup)
+    raise e
+  end
+  # backup (.prev) は launch フェーズで生存確認が取れるまで残し、起動失敗時にロールバックできるようにする
+  puts "[swap] replaced: #{dest} (rollback backup kept at #{backup} until launch succeeds)"
+
+  domain_target = "gui/#{Process.uid}/#{SERVICE_LABEL}"
+  if system("launchctl", "print", domain_target, out: File::NULL, err: File::NULL)
+    puts "[swap] 常駐 #{domain_target} を新しいバイナリへ kickstart -k します"
+    Lnx.run("launchctl", "kickstart", "-k", domain_target)
+  end
+end
+
+def run_launch(dest, backup, executable, server_exec)
+  puts "$ open #{dest.shellescape}"
+  opened = system("open", dest)
+
+  alive = false
+  if opened
+    deadline = Time.now + 6
+    while Time.now < deadline
+      if !running_app_pids(executable).empty?
+        sleep 0.4
+        alive = !running_app_pids(executable).empty?
+        break if alive
+      end
+      sleep 0.1
+    end
+  end
+
+  unless alive
+    if File.directory?(backup)
+      warn "[launch] 起動失敗のため #{backup} から自動ロールバックします"
+      FileUtils.rm_rf(dest)
+      File.rename(backup, dest)
+      domain_target = "gui/#{Process.uid}/#{SERVICE_LABEL}"
+      if system("launchctl", "print", domain_target, out: File::NULL, err: File::NULL)
+        system("launchctl", "kickstart", "-k", domain_target)
+      end
+    end
+    abort("起動失敗: #{dest} が起動直後に終了しました（CrashReporter / Console を確認してください）")
+  end
+
+  FileUtils.rm_rf(backup) if File.exist?(backup)
+
+  state_dir = File.join(Dir.home, "Library", "Application Support", SERVICE_LABEL)
+  endpoint_file = File.join(state_dir, "endpoint.json")
+  settings_file = File.join(state_dir, "settings.json")
+
+  domain_target = "gui/#{Process.uid}/#{SERVICE_LABEL}"
+  if system("launchctl", "print", domain_target, out: File::NULL, err: File::NULL)
+    wait_until = Time.now + 6
+    sleep 0.2 while Time.now < wait_until && !File.exist?(endpoint_file)
+    sleep 0.6 # CoreMIDI 初回 scan と Plug & Identify 永続化を待つ
+    server_pids = `ps -axo pid=,args=`.lines.filter_map do |line|
+      pid, args = line.strip.split(" ", 2)
+      pid.to_i if args&.start_with?(server_exec)
+    end
+    puts "[launch] lnx-server active (pid #{server_pids.join(', ')})" unless server_pids.empty?
+    if File.exist?(settings_file)
+      saved = JSON.parse(File.read(settings_file)) rescue {}
+      gears = (saved["gears"] || {}).map do |gid, g|
+        meta = g["meta"] || {}
+        title = [meta["maker"], meta["model"]].compact.reject(&:empty?).join(" ")
+        title = g["name"].to_s if title.empty?
+        "#{gid} (#{title})"
+      end
+      puts "[launch] registered Rack gears: #{gears.join(', ')}" unless gears.empty?
+    end
+  end
+  puts "[launch] ready: #{dest}"
+end
+
+phases_to_run = selected_phase ? [selected_phase] : PHASES
+phases_to_run.each do |ph|
+  case ph
+  when "preflight" then run_preflight(dest)
+  when "build" then run_build(staging)
+  when "swap" then run_swap(staging, dest, backup, executable)
+  when "launch" then run_launch(dest, backup, executable, server_exec)
+  end
+end

@@ -6,6 +6,7 @@ pub mod logging;
 pub mod midi_stream;
 #[cfg(target_os = "macos")]
 pub mod native;
+pub mod rack_store;
 pub mod roto_admin;
 pub mod roto_setup;
 pub mod runtime;

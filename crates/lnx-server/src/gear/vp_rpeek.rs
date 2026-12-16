@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lnx_protocol::AccessError;
-use lnx_protocol::wire::{GearView, ProtocolError, SetEnabled};
+use lnx_protocol::wire::{
+    AssignGear, ClientEntry, GearView, ProtocolError, RackView, SetEnabled, UpdateGearMeta,
+};
 use lnx_surface::{ControlEdit, EditMode};
 use lnx_vp_plugin::{
     DispatchActionReply, DispatchActionRequest, LnxAction, NoticeTone, PaneChangedEvent,
     PaneNotice, PaneSnapshot, PendingTakeover, RPEEK_PROTOCOL_VERSION, RpeekHello, RpeekReply,
-    RpeekSessionState, SurfaceViewInput, build_lnx_pane,
+    RpeekSessionState, SurfaceViewInput, build_lnx_pane, is_gear_expanded,
 };
 use tokio::sync::broadcast::error::RecvError;
 use unison::network::{MessageType, NetworkError, channel::UnisonChannel};
@@ -22,6 +24,8 @@ use crate::gear::{runtime::Runtime, service::snapshot as gear_snapshot};
 #[derive(PartialEq)]
 struct StateFingerprint {
     gears: Vec<GearView>,
+    clients: Vec<ClientEntry>,
+    rack: RackView,
     surface_revs: Vec<(String, u64, bool, Option<String>)>,
     session_rev: u64,
 }
@@ -202,9 +206,13 @@ fn project_current(
         session.gear_session_id = resolved_sess.clone();
         // 古くなった Takeover バナーは実態に合わせて自動で外す
         if let Some(ref pending) = session.pending_takeover {
+            let target_cid = pending
+                .target_client_id
+                .as_deref()
+                .unwrap_or(session.client_id.as_str());
             let still_conflicting = rt.broker.gears.get(&pending.gear_id).is_some_and(|g| {
                 g.assignment.client_id.is_some()
-                    && g.assignment.client_id.as_deref() != Some(session.client_id.as_str())
+                    && g.assignment.client_id.as_deref() != Some(target_cid)
             });
             if !still_conflicting {
                 session.pending_takeover = None;
@@ -247,6 +255,8 @@ fn project_current(
     let pane = build_lnx_pane(session, &gear_snap, &surface_inputs);
     let fp = StateFingerprint {
         gears: gear_snap.gears,
+        clients: gear_snap.clients,
+        rack: gear_snap.rack,
         surface_revs,
         session_rev: session.revision,
     };
@@ -298,8 +308,23 @@ async fn handle_dispatch_action(
 
     match action {
         LnxAction::SelectGear { gear_id } => {
+            session.collapsed_gears.remove(&gear_id);
+            session.expanded_gears.insert(gear_id.clone());
             session.selected_gear_id = Some(gear_id);
             session.pending_takeover = None;
+            session.revision = session.revision.wrapping_add(1);
+        }
+        LnxAction::ToggleExpandGear { gear_id } => {
+            let default_expanded = session.selected_gear_id.as_deref();
+            let currently_open = is_gear_expanded(&gear_id, session, default_expanded);
+            if currently_open {
+                session.expanded_gears.remove(&gear_id);
+                session.collapsed_gears.insert(gear_id);
+            } else {
+                session.collapsed_gears.remove(&gear_id);
+                session.expanded_gears.insert(gear_id.clone());
+                session.selected_gear_id = Some(gear_id);
+            }
             session.revision = session.revision.wrapping_add(1);
         }
         LnxAction::SelectSection { section } => {
@@ -343,24 +368,73 @@ async fn handle_dispatch_action(
                                 Some(AccessError::Conflict)
                             ) =>
                         {
+                            session.collapsed_gears.remove(&gear_id);
+                            session.expanded_gears.insert(gear_id.clone());
                             session.pending_takeover = Some(PendingTakeover {
                                 gear_id,
                                 gear_name,
                                 owner: owner.unwrap_or_else(|| "他アプリ".into()),
+                                target_client_id: Some(session.client_id.clone()),
                                 expected_revision: rev,
                             });
                             session.revision = session.revision.wrapping_add(1);
                             notice = Some("他アプリが使用中のため確認が必要です".into());
                         }
                         Err(err) => {
-                            ok = false;
-                            let msg = err.to_string();
-                            session.last_notice = Some(PaneNotice {
-                                tone: NoticeTone::Error,
-                                message: msg.clone(),
+                            record_session_err(&mut ok, &mut error, session, err.to_string());
+                        }
+                    }
+                }
+                None => {
+                    ok = false;
+                    error = Some(format!("unknown gear: {gear_id}"));
+                }
+            }
+        }
+        LnxAction::AssignGear { gear_id, client_id } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            let cur_info = rt.broker.gears.get(&gear_id).map(|g| {
+                (
+                    g.name.clone(),
+                    g.assignment.revision,
+                    g.assignment.client_id.clone(),
+                )
+            });
+            match cur_info {
+                Some((gear_name, rev, owner)) => {
+                    let res = rt.assign_gear(&AssignGear {
+                        gear_id: gear_id.clone(),
+                        client_id: client_id.clone(),
+                        expected_revision: rev,
+                        takeover: false,
+                    });
+                    rt.plan_setup_switches();
+                    rt.log_flow();
+                    match res {
+                        Ok(()) => {
+                            session.pending_takeover = None;
+                            session.revision = session.revision.wrapping_add(1);
+                        }
+                        Err(err)
+                            if matches!(
+                                err.downcast_ref::<AccessError>(),
+                                Some(AccessError::Conflict)
+                            ) =>
+                        {
+                            session.collapsed_gears.remove(&gear_id);
+                            session.expanded_gears.insert(gear_id.clone());
+                            session.pending_takeover = Some(PendingTakeover {
+                                gear_id,
+                                gear_name,
+                                owner: owner.unwrap_or_else(|| "他アプリ".into()),
+                                target_client_id: client_id,
+                                expected_revision: rev,
                             });
                             session.revision = session.revision.wrapping_add(1);
-                            error = Some(msg);
+                            notice = Some("他アプリが使用中のため確認が必要です".into());
+                        }
+                        Err(err) => {
+                            record_session_err(&mut ok, &mut error, session, err.to_string());
                         }
                     }
                 }
@@ -372,35 +446,32 @@ async fn handle_dispatch_action(
         }
         LnxAction::ConfirmTakeover { gear_id } => {
             let mut rt = runtime.lock().expect("runtime mutex poisoned");
-            let expected_rev = session
+            let pending_match = session
                 .pending_takeover
                 .as_ref()
                 .filter(|p| p.gear_id == gear_id)
+                .cloned();
+            let expected_rev = pending_match
+                .as_ref()
                 .map(|p| p.expected_revision)
                 .or_else(|| rt.broker.gears.get(&gear_id).map(|g| g.assignment.revision));
+            let target_cid = pending_match
+                .and_then(|p| p.target_client_id)
+                .or_else(|| Some(session.client_id.clone()));
             match expected_rev {
                 Some(rev) => {
-                    let res = rt.set_enabled_for_client(
-                        &session.client_id,
-                        &SetEnabled {
-                            gear_id,
-                            enabled: true,
-                            expected_revision: rev,
-                            takeover: true,
-                        },
-                    );
+                    let res = rt.assign_gear(&AssignGear {
+                        gear_id,
+                        client_id: target_cid,
+                        expected_revision: rev,
+                        takeover: true,
+                    });
                     rt.plan_setup_switches();
                     rt.log_flow();
                     session.pending_takeover = None;
                     session.revision = session.revision.wrapping_add(1);
                     if let Err(err) = res {
-                        ok = false;
-                        let msg = err.to_string();
-                        session.last_notice = Some(PaneNotice {
-                            tone: NoticeTone::Error,
-                            message: msg.clone(),
-                        });
-                        error = Some(msg);
+                        record_session_err(&mut ok, &mut error, session, err.to_string());
                     } else {
                         notice = Some("Lease を引き継ぎました".into());
                     }
@@ -408,6 +479,121 @@ async fn handle_dispatch_action(
                 None => {
                     ok = false;
                     error = Some(format!("unknown gear: {gear_id}"));
+                }
+            }
+        }
+        LnxAction::ForgetGear { gear_id } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            match rt.forget_gear(&gear_id) {
+                Ok(()) => {
+                    session.expanded_gears.remove(&gear_id);
+                    session.collapsed_gears.remove(&gear_id);
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some(format!("{gear_id} を台帳から削除しました"));
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::ForgetClient { client_id } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            match rt.forget_client(&client_id) {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some(format!("{client_id} をアプリ履歴から削除しました"));
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::RenameGear { gear_id, text } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            let existing = rt.gear_meta.get(&gear_id).cloned().unwrap_or_default();
+            let (maker, model) = match text.split_once('|') {
+                Some((mk, md)) if !md.trim().is_empty() => {
+                    (mk.trim().to_string(), md.trim().to_string())
+                }
+                _ => (existing.maker.clone(), text),
+            };
+            let kind = if existing.kind.is_empty() {
+                "custom".to_string()
+            } else {
+                existing.kind.clone()
+            };
+            let res = rt.update_gear_meta(&UpdateGearMeta {
+                gear_id,
+                maker,
+                model,
+                kind,
+                capabilities: existing.capabilities,
+            });
+            match res {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some("型番表示を更新しました".into());
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::MoveRackGear { gear_id, delta } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            let mut order = rt.ordered_gear_ids();
+            if let Some(pos) = order.iter().position(|id| id == &gear_id) {
+                let target =
+                    (pos as i32 + delta).clamp(0, order.len().saturating_sub(1) as i32) as usize;
+                if target != pos {
+                    order.swap(pos, target);
+                }
+            }
+            match rt.reorder_rack(&order) {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::SelectRackProfile { name } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            let res = rt.select_rack_profile(&name);
+            rt.plan_setup_switches();
+            rt.log_flow();
+            match res {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some(format!("Rack プロファイル「{name}」へ切り替えました"));
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::SaveRackProfile { name } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            match rt.save_rack_profile(&name) {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some(format!("Rack プロファイル「{name}」を保存しました"));
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
+                }
+            }
+        }
+        LnxAction::DeleteRackProfile { name } => {
+            let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            match rt.delete_rack_profile(&name) {
+                Ok(()) => {
+                    session.revision = session.revision.wrapping_add(1);
+                    notice = Some(format!("Rack プロファイル「{name}」を削除しました"));
+                }
+                Err(err) => {
+                    record_session_err(&mut ok, &mut error, session, err.to_string());
                 }
             }
         }
@@ -491,4 +677,19 @@ async fn handle_dispatch_action(
         },
         fp,
     )
+}
+
+fn record_session_err(
+    ok: &mut bool,
+    error: &mut Option<String>,
+    session: &mut RpeekSessionState,
+    msg: String,
+) {
+    *ok = false;
+    session.last_notice = Some(PaneNotice {
+        tone: NoticeTone::Error,
+        message: msg.clone(),
+    });
+    session.revision = session.revision.wrapping_add(1);
+    *error = Some(msg);
 }

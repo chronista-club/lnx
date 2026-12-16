@@ -82,15 +82,39 @@ public struct GearView: Codable, Sendable, Equatable, Identifiable {
     public var setupOwners: [String: [Int]]?
     /// 設定ポートの用事が失敗した理由
     public var configError: String?
+    public var maker: String?
+    public var model: String?
+    public var kind: String?
+    public var capabilities: [String]?
+    public var usbID: String?
+    public var serial: String?
+    public var firmware: String?
+    public var assetID: String?
+    public var midiCiPE: Bool?
+    public var lastMIDISummary: String?
 
     public var id: String { gearID }
     public var nativeInputs: [String] { nativePorts.inputs }
     public var nativeOutputs: [String] { nativePorts.outputs }
 
+    public var displayTitle: String {
+        let mk = (maker ?? "").trimmingCharacters(in: .whitespaces)
+        let md = (model ?? "").trimmingCharacters(in: .whitespaces)
+        if !mk.isEmpty && !md.isEmpty {
+            if md.lowercased().hasPrefix(mk.lowercased()) {
+                return md
+            }
+            return "\(mk) \(md)"
+        }
+        return !md.isEmpty ? md : name
+    }
+
     enum CodingKeys: String, CodingKey {
         case gearID = "gear_id", profileID = "profile_id", name, present, assignment, phase, lease
         case releasingTo = "releasing_to", controls, nativePorts = "native_ports", error
         case configuring, currentSetup = "current_setup", setupOwners = "setup_owners", configError = "config_error"
+        case maker, model, kind, capabilities, usbID = "usb_id", serial, firmware
+        case assetID = "asset_id", midiCiPE = "midi_ci_pe", lastMIDISummary = "last_midi_summary"
     }
 }
 
@@ -268,6 +292,41 @@ public struct ServiceInfo: Codable, Sendable, Equatable {
     }
 }
 
+public struct ClientEntry: Codable, Sendable, Equatable, Identifiable {
+    public var clientID: String
+    public var displayName: String
+    public var connected: Bool
+    public var id: String { clientID }
+    public init(clientID: String, displayName: String, connected: Bool) {
+        self.clientID = clientID
+        self.displayName = displayName
+        self.connected = connected
+    }
+    enum CodingKeys: String, CodingKey {
+        case clientID = "client_id", displayName = "display_name", connected
+    }
+}
+
+public struct RackView: Codable, Sendable, Equatable {
+    public var activeProfile: String
+    public var profiles: [String]
+    public var order: [String]
+    public init(activeProfile: String = "default", profiles: [String] = ["default"], order: [String] = []) {
+        self.activeProfile = activeProfile
+        self.profiles = profiles
+        self.order = order
+    }
+    enum CodingKeys: String, CodingKey {
+        case activeProfile = "active_profile", profiles, order
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.activeProfile = try c.decodeIfPresent(String.self, forKey: .activeProfile) ?? "default"
+        self.profiles = try c.decodeIfPresent([String].self, forKey: .profiles) ?? ["default"]
+        self.order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
+    }
+}
+
 public struct Snapshot: Codable, Sendable, Equatable {
     public var sequence: UInt64
     public var protocolVersion: UInt32
@@ -275,10 +334,12 @@ public struct Snapshot: Codable, Sendable, Equatable {
     public var sessionID: String
     public var gears: [GearView]
     public var service: ServiceInfo?
+    public var clients: [ClientEntry]?
+    public var rack: RackView?
 
     enum CodingKeys: String, CodingKey {
         case sequence, protocolVersion = "protocol_version", serverEpoch = "server_epoch"
-        case sessionID = "session_id", gears, service
+        case sessionID = "session_id", gears, service, clients, rack
     }
 
     public func owns(_ gear: GearView) -> Bool {

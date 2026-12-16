@@ -16,6 +16,7 @@ lnx-protocol = { path = "../lnx-protocol" }
 lnx-gear = { path = "../lnx-gear" }
 lnx-surface = { path = "../lnx-surface" }
 lnx-vp-plugin = { path = "../lnx-vp-plugin" }
+club-kdl = "0.17"
 # crates.io package = club-unison / Rust crate identifier = unison
 club-unison = "2.5"
 tokio = { workspace = true, features = ["full"] }

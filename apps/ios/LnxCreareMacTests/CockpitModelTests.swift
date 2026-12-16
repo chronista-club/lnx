@@ -82,16 +82,17 @@ struct CockpitModelTests {
         #expect(legacyRunning.identityLine == "lnx-mac · v0.3.0")
     }
 
-    @Test("Desk ミニマップ: 机上の Gear ごとにライブ状態（active / waiting / releasing / idle / attention / absent）を投影する")
-    func deskGearLiveProjection() {
+    @Test("Rack 分割とライブ状態: rack.order に従って Main Rack（接続中）と Offline Bay（未接続）に分け、各ライブ状態を投影する")
+    func rackPartitionAndLiveStateProjection() {
         let rows = gearStatusRows([
             GearFacts(
                 id: "roto", name: "Roto", present: true, assignedTo: "vp", revision: 1,
                 held: true, phase: "active", currentSetup: 8
             ),
             GearFacts(
-                id: "keystage", name: "Keystage", present: true, assignedTo: "ladyland", revision: 2,
-                held: false, phase: "waiting"
+                id: "fgdp", name: "FGDP-50", present: true, assignedTo: "ladyland", revision: 2,
+                held: false, phase: "waiting", maker: "Yamaha", model: "FGDP-50",
+                kind: "pad_controller", capabilities: ["pads", "audio"], usbID: "0499:175d"
             ),
             GearFacts(
                 id: "lpd8", name: "LPD8", present: true, assignedTo: "ladyland", revision: 3,
@@ -105,21 +106,28 @@ struct CockpitModelTests {
                 id: "l6max", name: "L6max", present: true, assignedTo: "ladyland", revision: 4,
                 held: true, phase: "error", error: "USB fault"
             ),
+            GearFacts(
+                id: "minilab", name: "MiniLab mkII", present: false, assignedTo: "darknight", revision: 1,
+                held: false, phase: "off"
+            ),
         ])
 
-        let tiles = deskGearTiles(desk: DeskPresets.studio, rows: rows)
-        #expect(tiles.count == DeskPresets.studio.gears.count)
+        let part = partitionRackUnits(
+            rows: rows,
+            rackOrder: ["fgdp", "roto", "minilab", "lpd8"]
+        )
+        // Main Rack は接続中のみが rackOrder 順 -> 未指定の残りの順で並ぶ
+        #expect(part.mainRack.map(\.id) == ["fgdp", "roto", "lpd8", "l6max", "nanokontrol"])
+        // Offline Bay は未接続のみが分離される
+        #expect(part.offlineBay.map(\.id) == ["minilab"])
 
-        let byID = Dictionary(uniqueKeysWithValues: tiles.map { ($0.id, $0) })
-        #expect(byID["roto"]?.liveState == .active(holder: "vp"))
-        #expect(byID["keystage"]?.liveState == .waiting(assignedTo: "ladyland"))
-        #expect(byID["lpd8"]?.liveState == .releasing(to: "vp"))
-        #expect(byID["nanokontrol"]?.liveState == .presentIdle)
-        #expect(byID["l6max"]?.liveState == .attention)
-
-        // home には studio 以外の機材（fgdp など）もあり、rows に無ければ absent になる
-        let homeTiles = Dictionary(uniqueKeysWithValues: deskGearTiles(desk: DeskPresets.home, rows: rows).map { ($0.id, $0) })
-        #expect(homeTiles["fgdp"]?.liveState == .absent)
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, rackUnitLiveState(for: $0)) })
+        #expect(byID["roto"] == .active(holder: "vp"))
+        #expect(byID["fgdp"] == .waiting(assignedTo: "ladyland"))
+        #expect(byID["lpd8"] == .releasing(to: "vp"))
+        #expect(byID["nanokontrol"] == .presentIdle)
+        #expect(byID["l6max"] == .attention)
+        #expect(byID["minilab"] == .absent)
     }
 
     @Test("選択とログ絞り込みのトグル動作")

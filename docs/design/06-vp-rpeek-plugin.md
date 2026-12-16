@@ -55,20 +55,26 @@ flowchart LR
 - `host_slots: Vec<String>`（`vec!["vp.midi_navigation"]`）
 
 ### 2. セッション局所状態 `RpeekSessionState`（`data`）
-VP 側ホストを完全汎用（ステートレス描画器）に保つため、現在どの Gear・どの Surface セクションを開いているか、および Takeover 確認待ちバナーの状態は接続セッションごとの `RpeekSessionState` が保持する：
+VP 側ホストを完全汎用（ステートレス描画器）に保つため、現在どの Rack モジュールを展開しているか・どの Surface セクションを開いているか・および Takeover 確認待ちバナーの状態は接続セッションごとの `RpeekSessionState` が保持する：
 - `client_id: String`（`Hello` で名乗ったクライアント識別子、例: `"vantage-point"`）
 - `gear_session_id: String`（`GearRuntime` 内の論理セッション ID）
-- `selected_gear_id: Option<String>`（未選択時は `present == true` の先頭 → Surface 保有 Gear → 辞書順先頭に自動フォールバック）
+- `selected_gear_id: Option<String>` / `expanded_gears: BTreeSet<String>` / `toggled_gears: BTreeSet<String>`（`1U → 2U–4U` インライン展開中の Gear 集合。初回は Surface 保有かつ接続中の先頭 Gear を自動展開可能）
 - `selected_section: SurfaceSectionTab`（`Faders | EqPan | Sends | MasterScenes`）
-- `pending_takeover: Option<PendingTakeover>`（`gear_id`, `gear_name`, `owner`, `expected_revision`）
+- `pending_takeover: Option<PendingTakeover>`（`gear_id`, `gear_name`, `owner`, `target_client_id`, `expected_revision`）
 - `last_agent_reply: Option<String>`
 - `last_notice: Option<PaneNotice>`
 
 ### 3. アクション ID 規約（`calculations`: `LnxAction::parse`）
 文字列パースの散乱を防ぐため、`lnx-vp-plugin` 内で型付き `LnxAction` enum と可逆エンコード/デコード関数を提供する：
-- `gear.select:<gear_id>` → 表示対象 Gear の切替
-- `gear.lease:<gear_id>`（`ActionValue::Bool(enabled)`）→ `SetEnabled` 実行。`AccessError::Conflict` 時は `pending_takeover` を立てて `ConfirmBanner` を返す
-- `gear.takeover.confirm:<gear_id>` / `gear.takeover.cancel` → `takeover: true` 付き `SetEnabled` 実行、または確認バナー解除
+- `gear.select:<gear_id>` / `gear.toggle_expand:<gear_id>` → 対象 Rack モジュールのフォーカス・`1U ↔ 2U–4U` インライン展開トグル
+- `gear.lease:<gear_id>`（`ActionValue::Bool(enabled)`）→ VP 自身の Lease ON/OFF（`Runtime::set_enabled_for_client`）。`AccessError::Conflict` 時は `pending_takeover` を立てて `ConfirmBanner` を返す
+- `gear.assign:<gear_id>:<client_id|off>`（または `gear.assign:<gear_id>` + `ActionValue::Select`）→ 任意アプリへのクロスアプリ割当（`Runtime::assign_gear`）。競合時は同様に `pending_takeover`（`target_client_id` 保持）を立てる
+- `gear.takeover.confirm:<gear_id>` / `gear.takeover.cancel` → `takeover: true` 付き割当実行、または確認バナー解除
+- `client.forget:<client_id>` → 未接続の過去アプリ履歴削除（`Runtime::forget_client`）
+- `gear.forget:<gear_id>` → Offline Bay の未接続機材を台帳から完全削除（`Runtime::forget_gear`）
+- `gear.rename:<gear_id>`（`ActionValue::Text("Maker | Model")` または `"Model"`）→ `Runtime::update_gear_meta`
+- `rack.move_up:<gear_id>` / `rack.move_down:<gear_id>` → `Runtime::reorder_rack`
+- `rack.profile.select` / `rack.profile.save` / `rack.profile.delete:<name>` → `RackStore`（`rack.kdl`）プロファイル切替・保存・削除
 - `surface.section:<tab_id>` → `Faders` / `EqPan` / `Sends` / `MasterScenes` 切替
 - `surface.set:<gear_id>:<control_id>`（`ActionValue::Number(v)` または `ActionValue::Bool(b)`）→ `ConsoleHub::apply_edits`（`EditMode::Set`）
 - `surface.trigger:<gear_id>:<control_id>` → Pad / Scene 等のワンショットまたは選択値送信

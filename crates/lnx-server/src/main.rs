@@ -15,7 +15,6 @@ use lnx_protocol::Broker;
 use lnx_server::advertise::Advertiser;
 use lnx_server::config::{self, ServerConfig};
 use lnx_server::gear::{
-    inventory::PROFILES,
     runtime::Runtime,
     service::Service as GearService,
     settings::{RuntimeLock, SettingsStore, atomic_write, atomic_write_shared},
@@ -168,15 +167,12 @@ async fn main() -> Result<()> {
         .await?;
     let bound = listening.local_addr();
 
-    // Gear Runtime（どのアプリがどの Gear を使うか）を立ち上げ、state_dir に endpoint.json を書く。
-    // 「で待ち受け」を出す前に完了させることで、待ち受けログを見た側は即 endpoint.json を読める
+    // Gear Runtime（Plug & Entry 台帳 + Rack）を立ち上げ、state_dir に endpoint.json を書く。
+    // 未所有の固定リストは流し込まず、過去に使用実績のある機材と実機検出分のみを台帳に載せる。
     lnx_server::gear::trace::refresh(&state_dir);
-    let mut broker = Broker::new(uuid::Uuid::new_v4().to_string());
-    for (profile_id, gear_name) in PROFILES {
-        broker.add_gear(profile_id, profile_id, false);
-        broker.gears.get_mut(*profile_id).expect("registered").name = (*gear_name).into();
-    }
-    let gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
+    let broker = Broker::new(uuid::Uuid::new_v4().to_string());
+    let mut gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
+    gear_runtime.migrate_to_plug_and_entry_rack();
     let gear_service =
         GearService::start_with_console(gear_runtime, Some(Arc::clone(&console_hub))).await?;
     let endpoint_bytes = serde_json::to_vec_pretty(&gear_service.endpoint)?;

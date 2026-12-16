@@ -14,6 +14,26 @@ struct GearProbeResult: Sendable, Equatable {
     var serviceExecutable: String?
     var summary: GearSummary
     var gears: [GearFacts]
+    var clients: [ClientEntry]
+    var rack: RackView
+
+    init(
+        connected: Bool,
+        serviceVersion: String?,
+        serviceExecutable: String?,
+        summary: GearSummary,
+        gears: [GearFacts],
+        clients: [ClientEntry] = [],
+        rack: RackView = RackView()
+    ) {
+        self.connected = connected
+        self.serviceVersion = serviceVersion
+        self.serviceExecutable = serviceExecutable
+        self.summary = summary
+        self.gears = gears
+        self.clients = clients
+        self.rack = rack
+    }
 
     static let empty = GearProbeResult(
         connected: false,
@@ -27,6 +47,25 @@ struct GearProbeResult: Sendable, Equatable {
 protocol GearProbing: Sendable {
     func probe() async -> GearProbeResult
     func close() async
+    func assignGear(gearID: String, clientID: String?, expectedRevision: UInt64, takeover: Bool) async throws
+    func forgetGear(gearID: String) async throws
+    func forgetClient(clientID: String) async throws
+    func updateGearMeta(gearID: String, maker: String, model: String, kind: String, capabilities: [String]) async throws
+    func reorderRack(gearIDs: [String]) async throws
+    func saveRackProfile(name: String) async throws
+    func selectRackProfile(name: String) async throws
+    func deleteRackProfile(name: String) async throws
+}
+
+extension GearProbing {
+    func assignGear(gearID: String, clientID: String?, expectedRevision: UInt64, takeover: Bool) async throws {}
+    func forgetGear(gearID: String) async throws {}
+    func forgetClient(clientID: String) async throws {}
+    func updateGearMeta(gearID: String, maker: String, model: String, kind: String, capabilities: [String]) async throws {}
+    func reorderRack(gearIDs: [String]) async throws {}
+    func saveRackProfile(name: String) async throws {}
+    func selectRackProfile(name: String) async throws {}
+    func deleteRackProfile(name: String) async throws {}
 }
 
 /// テスト用の何もしない probe
@@ -106,12 +145,60 @@ actor GearProbe: GearProbing {
                 serviceVersion: snapshot.service?.version,
                 serviceExecutable: snapshot.service?.executable,
                 summary: summary,
-                gears: facts(snapshot, now: now)
+                gears: facts(snapshot, now: now),
+                clients: snapshot.clients ?? [],
+                rack: snapshot.rack ?? RackView()
             )
         } catch {
             if let using { await drop(only: using) }
             return .empty
         }
+    }
+
+    private func activeClient() async throws -> Client {
+        if let client { return client }
+        let url = Client.defaultEndpointURL
+        return try await connect(url).0
+    }
+
+    func assignGear(gearID: String, clientID: String?, expectedRevision: UInt64, takeover: Bool) async throws {
+        let c = try await activeClient()
+        _ = try await c.assignGear(gearID: gearID, clientID: clientID, expectedRevision: expectedRevision, takeover: takeover)
+    }
+
+    func forgetGear(gearID: String) async throws {
+        let c = try await activeClient()
+        _ = try await c.forgetGear(gearID: gearID)
+    }
+
+    func forgetClient(clientID: String) async throws {
+        let c = try await activeClient()
+        _ = try await c.forgetClient(clientID: clientID)
+    }
+
+    func updateGearMeta(gearID: String, maker: String, model: String, kind: String, capabilities: [String]) async throws {
+        let c = try await activeClient()
+        _ = try await c.updateGearMeta(gearID: gearID, maker: maker, model: model, kind: kind, capabilities: capabilities)
+    }
+
+    func reorderRack(gearIDs: [String]) async throws {
+        let c = try await activeClient()
+        _ = try await c.reorderRack(gearIDs: gearIDs)
+    }
+
+    func saveRackProfile(name: String) async throws {
+        let c = try await activeClient()
+        _ = try await c.saveRackProfile(name: name)
+    }
+
+    func selectRackProfile(name: String) async throws {
+        let c = try await activeClient()
+        _ = try await c.selectRackProfile(name: name)
+    }
+
+    func deleteRackProfile(name: String) async throws {
+        let c = try await activeClient()
+        _ = try await c.deleteRackProfile(name: name)
     }
 
     private func gearAssetDir() -> URL {
@@ -147,7 +234,10 @@ actor GearProbe: GearProbing {
         snapshot.gears.map { g in
             let stuck = g.phase == "releasing"
                 && releasingSince[g.gearID].map { now.timeIntervalSince($0) > stuckAfter } == true
-            let mm = makerModel(g.profileID)
+            let fallbackMM = makerModel(g.assetID ?? g.profileID)
+            let wireMaker = g.maker.flatMap { $0.isEmpty ? nil : $0 }
+            let wireModel = g.model.flatMap { $0.isEmpty ? nil : $0 }
+            let catalogEntry = GearCatalog.entry(for: g.assetID ?? g.profileID)
             return GearFacts(
                 id: g.gearID,
                 name: g.name,
@@ -160,12 +250,19 @@ actor GearProbe: GearProbing {
                 releasingTo: g.releasingTo,
                 error: g.error,
                 releasingStuck: stuck,
-                hasGearAsset: hasAsset(g.profileID),
-                maker: mm.0,
-                model: mm.1,
+                hasGearAsset: hasAsset(g.assetID ?? g.profileID),
+                maker: wireMaker ?? fallbackMM.0,
+                model: wireModel ?? fallbackMM.1,
                 configuring: g.configuring ?? false,
                 currentSetup: g.currentSetup,
-                configError: g.configError
+                configError: g.configError,
+                kind: g.kind ?? catalogEntry?.kind ?? "custom",
+                capabilities: g.capabilities ?? catalogEntry?.capabilities ?? [],
+                usbID: g.usbID,
+                serial: g.serial,
+                firmware: g.firmware,
+                midiCiPe: g.midiCiPE ?? false,
+                lastMidiSummary: g.lastMIDISummary
             )
         }
     }

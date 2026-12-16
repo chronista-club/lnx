@@ -12,9 +12,36 @@ pub struct SavedSettings {
     pub gears: BTreeMap<String, SavedGear>,
     #[serde(default)]
     pub initialized_clients: BTreeSet<String>,
+    /// 接続アプリの人間向け表示名（client_id → display_name）
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub client_names: BTreeMap<String, String>,
     /// Gear の setup の持ち主。gear_id → client_id → 登録した setup
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gear_setups: BTreeMap<String, BTreeMap<String, ClientSetups>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedGearMeta {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub maker: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub midi_ci_pe: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom_override: bool,
 }
 
 /// あるアプリが Gear に持つ setup（Roto 本体の保存枠の番号）
@@ -31,6 +58,8 @@ pub struct SavedGear {
     pub profile_id: String,
     pub name: String,
     pub assignment: Assignment,
+    #[serde(default)]
+    pub meta: SavedGearMeta,
 }
 
 pub struct SettingsStore {
@@ -213,10 +242,12 @@ mod tests {
                         revision: 7,
                         expected: true,
                     },
+                    meta: Default::default(),
                 },
             )]),
             initialized_clients: BTreeSet::new(),
             gear_setups: BTreeMap::new(),
+            client_names: BTreeMap::new(),
         };
         store.save(&settings).unwrap();
         assert_eq!(SettingsStore::new(dir.path()).load().unwrap(), settings);

@@ -1,6 +1,6 @@
 # 03. Gear の 3D 資産と机配置（desk.kdl）
 
-> **Status**: Draft（Status log 参照）
+> **Status**: Deprecated（[design 07](07-plug-identify-and-rack.md) の統一 `Rack` 設計が Supersedes。`gear/<id>/` の 3D 資産のみ継続保持）
 > **Related**: [spec 01](../spec/01-core-concept.md)（道具・楽器との自然な対話）、[design 02](02-architecture.md)（Signal Hub + Routing と Gear 層）、`mem_1ChTKc23Veo6sEXMJ16mAf`（火花: 全部まとめて Gear）、`mem_1ChTQm4n2KdX3Zs3xmEdKK`（Step 5: 3D 資産と机配置の合流）
 > **対象**: `gear/`, `config/examples/desk-*.kdl`, `apps/ios/LnxCreare/Model/GearDeskModel.swift`, `apps/ios/LnxCreare/Screens/GearDeskView.swift`
 
@@ -76,3 +76,4 @@ graph LR
 
 - 2026-10-10〜10-19: `midistage` にて `gear/`（10 機種の `gear.json` + `.blend`、`gearlib.py` / `build.py` / `check.py` / `generate.py`）および `config/examples/desk-{home,studio}.kdl` を整備
 - 2026-11-27: Step 5（`mem_1ChTQm4n2KdX3Zs3xmEdKK`）として `lnx` に合流。配布先を `~/Library/Application Support/tech.anycreative.lnx-server/gear/` に統一し、Mac / iPad の `lnx creare` に `GearDeskModel` と `GearDeskView` を展開した
+- 2026-12-17: `desk to rack` 裁定（`mem_1Ci5zR44QVXb8J6hKFCdhD`）により、物理 mm 座標の `desk.kdl` / `GearDeskView` を廃止してスロット積み上げ型の統一 `Rack`（`rack.kdl`、[design 07](07-plug-identify-and-rack.md)）へ移行したため Deprecated 化（`gear/<id>/` 3D モデル資産は保持）。

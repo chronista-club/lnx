@@ -84,9 +84,9 @@ enum L10n {
     static func standaloneSubtitle(_ lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "Signal Hub, Studio Gear Planner & Live Audio Wave",
-            ja: "機材と場をつなぐハブ・実寸デスク設計・ライブ音響ウェーブ",
-            de: "Signal-Hub, Studio-Gear-Planer & Live-Audio-Welle"
+            en: "Signal Hub, Studio Gear Rack & Live Audio Wave",
+            ja: "機材と場をつなぐハブ・自動認識 Rack・ライブ音響ウェーブ",
+            de: "Signal-Hub, Studio-Gear-Rack & Live-Audio-Welle"
         )
     }
 
@@ -136,12 +136,12 @@ enum L10n {
         tr(lang, en: "Pair with Mac (QR)", ja: "Mac とペアリング（QR）", de: "Mit Mac koppeln (QR)")
     }
 
-    static func exploreGearDeskButton(count: Int, in lang: AppLanguage) -> String {
+    static func exploreGearRackButton(count: Int, in lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "Gear & Desk Planner (\(count) Devices)",
-            ja: "Gear & Desk 実寸配置（\(count) 機種）",
-            de: "Gear & Desk Planer (\(count) Geräte)"
+            en: "Gear & Rack Catalog (\(count) Models)",
+            ja: "Gear & Rack カタログ（\(count) 機種）",
+            de: "Gear & Rack Katalog (\(count) Modelle)"
         )
     }
 
@@ -207,9 +207,9 @@ enum L10n {
     static func onboardingStep1(_ lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "1. Standalone Studio Planner: Inspect 1:1 millimeter desk layouts (home / studio) and hardware specs for ROTO-CONTROL, Keystage, LPD8, and more.",
-            ja: "1. 単体スタジオ設計: ROTO-CONTROL や Keystage など対応機材の実寸（mm）と机配置（home / studio）をその場で確認できます。",
-            de: "1. Standalone-Studio-Planer: Prüfen Sie maßstabsgetreue Schreibtisch-Layouts (mm) und Gerätedaten für ROTO-CONTROL, Keystage, LPD8 u.v.m."
+            en: "1. Plug & Identify Rack: Connect any MIDI 1.0 / 2.0 controller (FGDP-50, Keystage, ROTO-CONTROL, L6max, and more) for automatic model recognition and 1U→4U inline Rack routing.",
+            ja: "1. Plug & Identify Rack: FGDP-50・Keystage・ROTO-CONTROL・L6max 等の MIDI 1.0 / 2.0 機材を繋ぐだけで型番まで自動認識し、1U→4U 展開式の Rack にマウントします。",
+            de: "1. Plug & Identify Rack: MIDI-1.0/2.0-Geräte (FGDP-50, Keystage, ROTO-CONTROL, L6max u.v.m.) werden beim Anschließen modellgenau erkannt und im 1U→4U-Rack verwaltet."
         )
     }
 
@@ -342,28 +342,17 @@ enum L10n {
         )
     }
 
-    static func gearDeskSubtitle(_ lang: AppLanguage) -> String {
+    static func gearRackSubtitle(_ lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "1:1 millimeter desk layouts (desk.kdl) & hardware dimensions",
-            ja: "机配置（desk.kdl）と Gear の実寸（mm）",
-            de: "Maßstabsgetreue Tisch-Layouts (desk.kdl) & Geräteabmessungen (mm)"
+            en: "Plug & Identify catalog and 1U→4U expandable Rack profiles (rack.kdl)",
+            ja: "Plug & Identify カタログと 1U→4U 展開式 Rack プロファイル（rack.kdl）",
+            de: "Plug & Identify Katalog und erweiterbare 1U→4U-Rack-Profile (rack.kdl)"
         )
     }
 
-    static func gearDeskPresetLabel(name: String, count: Int, in lang: AppLanguage) -> String {
-        switch name {
-        case "home":
-            tr(lang, en: "home (\(count) Gear)", ja: "home（家・\(count) Gear）", de: "home (\(count) Gear)")
-        case "studio":
-            tr(lang, en: "studio (\(count) Gear)", ja: "studio（スタジオ・\(count) Gear）", de: "studio (\(count) Gear)")
-        default:
-            "\(name) (\(count))"
-        }
-    }
-
-    static func gearOnDeskCount(_ count: Int, in lang: AppLanguage) -> String {
-        tr(lang, en: "Gear on this desk (\(count))", ja: "この机の Gear（\(count) 台）", de: "Geräte auf diesem Tisch (\(count))")
+    static func gearInRackCount(_ count: Int, in lang: AppLanguage) -> String {
+        tr(lang, en: "Mounted in this Rack profile (\(count)U)", ja: "この Rack プロファイルのモジュール（\(count) 台）", de: "Module in diesem Rack-Profil (\(count)U)")
     }
 
     static func model3DBadge(has3D: Bool, in lang: AppLanguage) -> String {

@@ -224,6 +224,51 @@ impl Broker {
         }
         Ok(())
     }
+    /// 全アプリ横断ルーティング: 任意の `target_client`（`None` なら `Off`）へ割り当てを切り替える。
+    /// Active lease が存在する場合は即座に破棄せず `Phase::Releasing` に遷移して二段階 handoff を守る。
+    pub fn assign_to_client(
+        &mut self,
+        id: &str,
+        target_client: Option<&str>,
+        revision: u64,
+        takeover: bool,
+    ) -> Result<(), AccessError> {
+        let normalized = target_client.map(str::trim).filter(|s| !s.is_empty());
+        match normalized {
+            Some(client) => self.enable_for_client(id, client, revision, takeover),
+            None => {
+                let gear = self.gears.get_mut(id).ok_or(AccessError::UnknownGear)?;
+                if gear.assignment.revision != revision {
+                    return Err(AccessError::StaleRevision);
+                }
+                if gear.assignment.client_id.is_none() {
+                    return Ok(());
+                }
+                if gear.lease.is_some() && !takeover {
+                    return Err(AccessError::Conflict);
+                }
+                gear.assignment.client_id = None;
+                gear.assignment.revision += 1;
+                gear.releasing_to = None;
+                if gear.lease.is_some() {
+                    gear.phase = Phase::Releasing;
+                } else {
+                    gear.phase = Phase::Off;
+                }
+                Ok(())
+            }
+        }
+    }
+    /// 未接続かつ lease を持たない登録済み Gear を台帳から削除する。
+    pub fn remove_unplugged_gear(&mut self, id: &str) -> Result<(), AccessError> {
+        let gear = self.gears.get(id).ok_or(AccessError::UnknownGear)?;
+        if gear.present || gear.lease.is_some() || gear.phase == Phase::Releasing {
+            return Err(AccessError::Pending);
+        }
+        self.gears.remove(id);
+        self.quiescent.remove(id);
+        Ok(())
+    }
     pub fn quiesced(&mut self, id: &str, session: &str, token: &str) -> Result<(), AccessError> {
         let gear = self.gears.get(id).ok_or(AccessError::UnknownGear)?;
         if gear.phase != Phase::Releasing
@@ -518,5 +563,41 @@ mod tests {
         b.drained("maru-1").unwrap();
         assert_eq!(b.gears["maru-1"].phase, Phase::Off);
         assert!(b.gears["maru-1"].assignment.client_id.is_none());
+    }
+
+    #[test]
+    fn assign_to_client_routes_across_apps_reserves_offline_apps_and_removes_unplugged_gear() {
+        let mut b = rig();
+        // Reserve for an offline app ("dark-night") before it connects -> Waiting
+        b.assign_to_client("nano-1", Some("dark-night"), 0, false)
+            .unwrap();
+        assert_eq!(b.gears["nano-1"].phase, Phase::Waiting);
+        assert_eq!(
+            b.gears["nano-1"].assignment.client_id.as_deref(),
+            Some("dark-night")
+        );
+
+        // Routing to a live app ("ladyland") without takeover -> Conflict; with takeover -> Active!
+        assert_eq!(
+            b.assign_to_client("nano-1", Some("ladyland"), 1, false),
+            Err(AccessError::Conflict)
+        );
+        b.assign_to_client("nano-1", Some("ladyland"), 1, true)
+            .unwrap();
+        assert_eq!(b.gears["nano-1"].phase, Phase::Active);
+        let tok = b.gears["nano-1"].lease.as_ref().unwrap().token.clone();
+
+        // Routing to None (Off) enters Phase::Releasing until quiesced -> drained
+        b.assign_to_client("nano-1", None, 2, true).unwrap();
+        assert_eq!(b.gears["nano-1"].phase, Phase::Releasing);
+        b.quiesced("nano-1", "a1", &tok).unwrap();
+        b.drained("nano-1").unwrap();
+        assert_eq!(b.gears["nano-1"].phase, Phase::Off);
+
+        // Cannot forget while physically plugged in; unplugging allows clean removal
+        assert_eq!(b.remove_unplugged_gear("nano-1"), Err(AccessError::Pending));
+        b.set_present("nano-1", false).unwrap();
+        b.remove_unplugged_gear("nano-1").unwrap();
+        assert!(!b.gears.contains_key("nano-1"));
     }
 }

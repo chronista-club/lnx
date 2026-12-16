@@ -23,6 +23,13 @@ struct GearFacts: Sendable, Equatable {
     var configuring: Bool
     var currentSetup: Int?
     var configError: String?
+    var kind: String
+    var capabilities: [String]
+    var usbID: String?
+    var serial: String?
+    var firmware: String?
+    var midiCiPe: Bool
+    var lastMidiSummary: String?
 
     init(
         id: String,
@@ -41,7 +48,14 @@ struct GearFacts: Sendable, Equatable {
         model: String? = nil,
         configuring: Bool = false,
         currentSetup: Int? = nil,
-        configError: String? = nil
+        configError: String? = nil,
+        kind: String = "custom",
+        capabilities: [String] = [],
+        usbID: String? = nil,
+        serial: String? = nil,
+        firmware: String? = nil,
+        midiCiPe: Bool = false,
+        lastMidiSummary: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -60,6 +74,13 @@ struct GearFacts: Sendable, Equatable {
         self.configuring = configuring
         self.currentSetup = currentSetup
         self.configError = configError
+        self.kind = kind
+        self.capabilities = capabilities
+        self.usbID = usbID
+        self.serial = serial
+        self.firmware = firmware
+        self.midiCiPe = midiCiPe
+        self.lastMidiSummary = lastMidiSummary
     }
 
     /// 一覧に出す名前: 「KORG Keystage 61」のように「どこの何か」。gear.json が無ければ snapshot の名前
@@ -89,6 +110,13 @@ struct GearRow: Sendable, Equatable, Identifiable {
     var name: String
     var maker: String?
     var model: String
+    var kind: String
+    var capabilities: [String]
+    var usbID: String?
+    var serial: String?
+    var firmware: String?
+    var midiCiPe: Bool
+    var lastMidiSummary: String?
     var presence: String
     var assignment: String
     var holder: String
@@ -147,6 +175,13 @@ func gearStatusRows(_ gears: [GearFacts]) -> [GearRow] {
             name: shownName,
             maker: g.maker,
             model: dup ? "\(baseModel)（\(g.id)）" : baseModel,
+            kind: g.kind,
+            capabilities: g.capabilities,
+            usbID: g.usbID,
+            serial: g.serial,
+            firmware: g.firmware,
+            midiCiPe: g.midiCiPe,
+            lastMidiSummary: g.lastMidiSummary,
             presence: g.present ? "挿さっている" : "見当たらない",
             assignment: g.assignedTo ?? "なし",
             holder: holder,

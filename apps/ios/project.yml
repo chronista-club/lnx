@@ -57,6 +57,10 @@ targets:
     postBuildScripts:
       - name: lnx-server を同梱（macOS）
         script: exec "${PROJECT_DIR}/scripts/embed-lnx-server.sh"
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/lnx-server
         basedOnDependencyAnalysis: false
     settings:
       base:
@@ -71,6 +75,7 @@ targets:
           - "@executable_path/Frameworks"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleName: Lnx Create
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Used for voice mixer control and real-time audio visuals in lnx.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Used on-device to turn spoken mixer requests into lnx gear controls.
@@ -103,6 +108,10 @@ targets:
     postBuildScripts:
       - name: lnx-server を同梱（macOS App Store）
         script: exec "${PROJECT_DIR}/scripts/embed-lnx-server.sh"
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/lnx-server
         basedOnDependencyAnalysis: false
     settings:
       base:
@@ -121,6 +130,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]: Entitlements/LnxCreare-AppStore-iOS.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleName: Lnx Create
         INFOPLIST_KEY_CFBundleDisplayName: Lnx Create
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Used for voice mixer control and real-time audio visuals in lnx.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Used on-device to turn spoken mixer requests into lnx gear controls.

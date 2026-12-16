@@ -77,5 +77,5 @@ apps/ios/
 
 ## 次にやること
 
-1. **「Open and Create」の最初の一歩** — 入力シグナル / Gear イベントと 3D 机配置（`GearDeskView`）の連動
+1. **「Open and Create」の最初の一歩** — 入力シグナル / Gear イベントと 1U→4U 展開式 Rack（`GearRackView`）の連動
 2. **visionOS** — `project.yml` の `supportedDestinations` で同じコードベースに足す
