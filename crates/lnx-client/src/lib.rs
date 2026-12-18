@@ -163,6 +163,12 @@ impl Client {
         self.request("SelectSetup", request).await
     }
 
+    /// lease を持つ間、表に出すページ（Roto MIDI モードの Page 1–4 = `0..=3`）を切り替える。
+    /// 完了の見方は `select_setup` と同じ
+    pub async fn select_gear_page(&self, request: &SelectGearPage) -> anyhow::Result<Snapshot> {
+        self.request("SelectGearPage", request).await
+    }
+
     /// setup の中身をまるごと書く。完了の見方は `select_setup` と同じ
     pub async fn apply_gear_setup(&self, request: &ApplyGearSetup) -> anyhow::Result<Snapshot> {
         self.request("ApplyGearSetup", request).await

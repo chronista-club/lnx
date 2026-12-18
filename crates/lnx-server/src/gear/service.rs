@@ -388,6 +388,9 @@ fn dispatch(
                 runtime.set_gear_setups(session, &serde_json::from_value(payload)?)?
             }
             "SelectSetup" => runtime.select_setup(session, &serde_json::from_value(payload)?)?,
+            "SelectGearPage" => {
+                runtime.select_gear_page(session, &serde_json::from_value(payload)?)?
+            }
             "ApplyGearSetup" => {
                 runtime.apply_gear_setup(session, &serde_json::from_value(payload)?)?
             }

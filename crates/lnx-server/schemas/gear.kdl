@@ -45,6 +45,12 @@ protocol "lnx-gear" version="1.0.0" {
             field "setup" type="int" required=#true
             returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
         }
+        request "SelectGearPage" {
+            field "gear_id" type="string" required=#true
+            field "lease_token" type="string" required=#true
+            field "page" type="int" required=#true
+            returns "Reply" { field "snapshot" type="json"; field "error" type="json"; }
+        }
         request "ApplyGearSetup" {
             field "gear_id" type="string" required=#true
             field "lease_token" type="string" required=#true

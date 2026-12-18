@@ -509,7 +509,7 @@ async fn sdk_roto_setup_rpcs_and_auto_switch_plan_work_over_quic() {
     let snap = client
         .apply_gear_setup(&ApplyGearSetup {
             gear_id: "roto".into(),
-            lease_token,
+            lease_token: lease_token.clone(),
             setup: 5,
             content: SetupContent {
                 name: "LADYLAND".into(),
@@ -531,10 +531,53 @@ async fn sdk_roto_setup_rpcs_and_auto_switch_plan_work_over_quic() {
         .await
         .unwrap();
     assert!(snap.gears[0].configuring);
-    assert!(
-        service.runtime.lock().unwrap().next_setup_job().is_some(),
-        "setup_jobs にジョブが積まれていること"
-    );
+
+    // 5. SelectGearPage（0..=3）も SDK から往復でき、範囲外（page=4）や古い lease は拒否される
+    let out_of_range = client
+        .select_gear_page(&SelectGearPage {
+            gear_id: "roto".into(),
+            lease_token: lease_token.clone(),
+            page: 4,
+        })
+        .await
+        .unwrap_err();
+    assert!(out_of_range.to_string().contains("invalid_request"));
+
+    let stale_page = client
+        .select_gear_page(&SelectGearPage {
+            gear_id: "roto".into(),
+            lease_token: "stale-token".into(),
+            page: 1,
+        })
+        .await
+        .unwrap_err();
+    assert!(stale_page.to_string().contains("stale_lease"));
+
+    let snap = client
+        .select_gear_page(&SelectGearPage {
+            gear_id: "roto".into(),
+            lease_token,
+            page: 2,
+        })
+        .await
+        .unwrap();
+    assert!(snap.gears[0].configuring);
+    {
+        let mut rt = service.runtime.lock().unwrap();
+        let mut saw_page = false;
+        while let Some(job) = rt.next_setup_job() {
+            if job.action == lnx_server::gear::runtime::SetupAction::SelectPage(2) {
+                saw_page = true;
+            }
+            rt.finish_setup_job(&job, Ok(()));
+        }
+        assert!(saw_page, "SelectPage(2) が setup_jobs に積まれていること");
+        assert_eq!(
+            rt.current_setup.get("roto"),
+            Some(&5),
+            "SelectPage 完了後も current_setup(5) が壊れないこと"
+        );
+    }
 
     client.close().await.unwrap();
     service.shutdown().await.unwrap();

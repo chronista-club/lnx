@@ -63,6 +63,8 @@ pub enum SetupAction {
     Select,
     /// setup の中身を書く（段 C。検査済みの席）
     Apply(crate::gear::roto_setup::Desired),
+    /// 表に出すページを選ぶ（SET MODE 01 03: AM = 0x00 MIDI 固定、page 0..=3 → PI = page * 8）
+    SelectPage(u8),
 }
 
 /// setup を持つ機材（Serial で切り替えられる）
@@ -470,6 +472,56 @@ impl Runtime {
         Ok(())
     }
 
+    /// lease を持つアプリが、表に出すページ（Roto MIDI モードの Page 1–4 = 0..=3）を切り替える（列に積む）。
+    /// 4 ページ構造はどの setup でも共通のため `setup_owners` の登録は不要。連続したタブ切替で不要な Serial
+    /// 開閉を重ねないよう、同じ `(gear_id, token)` で未処理の `SelectPage` が列にあれば最新ページに置き換える。
+    pub fn select_gear_page(
+        &mut self,
+        session: &str,
+        request: &lnx_protocol::wire::SelectGearPage,
+    ) -> anyhow::Result<()> {
+        self.broker
+            .authorize_output(&request.gear_id, session, &request.lease_token)?;
+        let device = self
+            .broker
+            .gears
+            .get(&request.gear_id)
+            .ok_or(lnx_protocol::AccessError::UnknownGear)?;
+        anyhow::ensure!(
+            SETUP_PROFILES.contains(&device.profile_id.as_str()),
+            "device has no pages"
+        );
+        anyhow::ensure!(
+            request.page < lnx_gear::roto_serial::PAGES,
+            "page must be 0-3"
+        );
+        let client = self
+            .broker
+            .client_for_session(session)
+            .unwrap_or_default()
+            .to_owned();
+        // 自動 setup 切替が未計画なら先に積んでおき、`SET SETUP` の後に `SET MODE`（ページ切替）が走る順序を保つ
+        self.plan_setup_switches();
+        let current_setup = self
+            .current_setup
+            .get(&request.gear_id)
+            .copied()
+            .unwrap_or(0);
+        self.setup_jobs.retain(|j| {
+            !(j.gear_id == request.gear_id
+                && j.token == request.lease_token
+                && matches!(j.action, SetupAction::SelectPage(_)))
+        });
+        self.enqueue_setup_job(SetupJob {
+            gear_id: request.gear_id.clone(),
+            client_id: client,
+            token: request.lease_token.clone(),
+            setup: current_setup,
+            action: SetupAction::SelectPage(request.page),
+        });
+        Ok(())
+    }
+
     /// setup の中身を書く（段 C）。lease を持つアプリが、自分の台帳の setup にだけ。
     /// 中身はここで検査して、壊れていれば受け付けない（列には積まない）
     pub fn apply_gear_setup(
@@ -568,11 +620,11 @@ impl Runtime {
         }
     }
 
-    /// 用事が済んだ。成功なら current_setup と last を記録、失敗なら理由を出す（繰り返さない）
+    /// 用事が済んだ。成功なら Select のときだけ current_setup と last を記録、失敗なら理由を出す（繰り返さない）
     pub fn finish_setup_job(&mut self, job: &SetupJob, result: Result<(), String>) {
         self.settle_configuring(&job.gear_id);
-        match result {
-            Ok(()) if matches!(job.action, SetupAction::Apply(_)) => {
+        match (&job.action, result) {
+            (SetupAction::Apply(_), Ok(())) => {
                 // 中身を書いただけ。表に出す setup は変わらない
                 self.config_errors.remove(&job.gear_id);
                 tracing::info!(
@@ -582,7 +634,17 @@ impl Runtime {
                     job.client_id
                 );
             }
-            Ok(()) => {
+            (SetupAction::SelectPage(page), Ok(())) => {
+                // ページを切り替えただけ。表に出す setup と last は変えない
+                self.config_errors.remove(&job.gear_id);
+                tracing::info!(
+                    "{}: page {} selected for {}",
+                    job.gear_id,
+                    page,
+                    job.client_id
+                );
+            }
+            (SetupAction::Select, Ok(())) => {
                 self.config_errors.remove(&job.gear_id);
                 self.current_setup.insert(job.gear_id.clone(), job.setup);
                 tracing::info!(
@@ -605,15 +667,28 @@ impl Runtime {
                     }
                 }
             }
-            Err(reason) => {
+            (SetupAction::Apply(_), Err(reason)) => {
                 tracing::warn!(
-                    "{}: could not {} setup {} for {}: {reason}",
+                    "{}: could not write setup {} for {}: {reason}",
                     job.gear_id,
-                    if matches!(job.action, SetupAction::Apply(_)) {
-                        "write"
-                    } else {
-                        "select"
-                    },
+                    job.setup,
+                    job.client_id
+                );
+                self.config_errors.insert(job.gear_id.clone(), reason);
+            }
+            (SetupAction::SelectPage(page), Err(reason)) => {
+                tracing::warn!(
+                    "{}: could not select page {} for {}: {reason}",
+                    job.gear_id,
+                    page,
+                    job.client_id
+                );
+                self.config_errors.insert(job.gear_id.clone(), reason);
+            }
+            (SetupAction::Select, Err(reason)) => {
+                tracing::warn!(
+                    "{}: could not select setup {} for {}: {reason}",
+                    job.gear_id,
                     job.setup,
                     job.client_id
                 );
@@ -1669,5 +1744,97 @@ mod setup_tests {
         r.set_gear_setups("v", &setups("roto", &[6])).unwrap();
         r.plan_setup_switches();
         assert_eq!(r.next_setup_job().unwrap().setup, 6);
+    }
+
+    #[test]
+    fn select_gear_page_validates_lease_profile_and_range_coalesces_and_preserves_current_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = runtime(dir.path());
+        r.hello("l", &hello("ladyland")).unwrap();
+        r.hello("v", &hello("vp")).unwrap();
+        r.set_gear_setups("v", &setups("roto", &[6, 7])).unwrap();
+
+        let vp_token = take(&mut r, "v", "roto");
+        r.plan_setup_switches();
+        let initial = r.next_setup_job().unwrap();
+        r.finish_setup_job(&initial, Ok(()));
+        assert_eq!(r.current_setup.get("roto"), Some(&6));
+
+        let page_req = |gear: &str, token: &str, page: u8| lnx_protocol::wire::SelectGearPage {
+            gear_id: gear.into(),
+            lease_token: token.into(),
+            page,
+        };
+
+        // 1. lease を持たない別アプリ・古い token・非対応機材・範囲外ページは拒否し configuring にしない
+        assert!(
+            r.select_gear_page("l", &page_req("roto", &vp_token, 1))
+                .is_err(),
+            "lease を持たない"
+        );
+        assert!(
+            r.select_gear_page("v", &page_req("roto", "stale-token", 1))
+                .is_err(),
+            "古い lease_token"
+        );
+        let nano_token = take(&mut r, "v", "nano");
+        assert!(
+            r.select_gear_page("v", &page_req("nano", &nano_token, 0))
+                .is_err(),
+            "ページを持たない機材"
+        );
+        assert!(
+            r.select_gear_page("v", &page_req("roto", &vp_token, 4))
+                .is_err(),
+            "page は 0..=3 のみ"
+        );
+        assert!(!r.configuring.contains("roto"));
+        assert!(!r.configuring.contains("nano"));
+
+        // 2. 連続したページ切替要求（1 → 3）は未処理の古い SelectPage を最新ページに畳み込む
+        r.select_gear_page("v", &page_req("roto", &vp_token, 1))
+            .unwrap();
+        assert!(r.configuring.contains("roto"));
+        r.select_gear_page("v", &page_req("roto", &vp_token, 3))
+            .unwrap();
+        let job = r.next_setup_job().expect("畳み込まれた 1 件");
+        assert_eq!(job.action, SetupAction::SelectPage(3));
+        assert!(
+            r.next_setup_job().is_none(),
+            "古い SelectPage(1) は残らない"
+        );
+
+        // 3. 完了しても current_setup と saved.last（6）は一切上書きされない
+        r.finish_setup_job(&job, Ok(()));
+        assert!(!r.configuring.contains("roto"));
+        assert!(!r.config_errors.contains_key("roto"));
+        assert_eq!(r.current_setup.get("roto"), Some(&6));
+        assert_eq!(r.saved.gear_setups["roto"]["vp"].last, Some(6));
+
+        // 4. 失敗時は config_errors に記録し、その後の成功でクリアされる。setup_owners 未登録でも切替可
+        let ladyland_token = take(&mut r, "l", "roto");
+        r.select_gear_page("l", &page_req("roto", &ladyland_token, 2))
+            .unwrap();
+        let fail_job = r.next_setup_job().unwrap();
+        r.finish_setup_job(&fail_job, Err("serial busy".into()));
+        assert_eq!(
+            r.config_errors.get("roto").map(String::as_str),
+            Some("serial busy")
+        );
+        r.select_gear_page("l", &page_req("roto", &ladyland_token, 0))
+            .unwrap();
+        let ok_job = r.next_setup_job().unwrap();
+        r.finish_setup_job(&ok_job, Ok(()));
+        assert!(!r.config_errors.contains_key("roto"));
+        assert_eq!(r.current_setup.get("roto"), Some(&6));
+
+        // 5. lease 移動直後に plan_setup_switches より先に select_gear_page が呼ばれても Select → SelectPage の順になる
+        let vp_token2 = take(&mut r, "v", "roto");
+        r.select_gear_page("v", &page_req("roto", &vp_token2, 2))
+            .unwrap();
+        let first_job = r.next_setup_job().unwrap();
+        assert_eq!(first_job.action, SetupAction::Select);
+        let second_job = r.next_setup_job().unwrap();
+        assert_eq!(second_job.action, SetupAction::SelectPage(2));
     }
 }
