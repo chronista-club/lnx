@@ -144,6 +144,14 @@ private let sampleSnapshotJSON = #"""
     #expect(minimal.content.knobs.isEmpty)
     #expect(minimal.content.switches[0].min == 0)
     #expect(minimal.content.switches[0].stepNames.isEmpty)
+
+    let pageReq = SelectGearPageRequest(gearID: "roto", leaseToken: "boot:4", page: 2)
+    #expect(SelectGearPageRequest.method == "SelectGearPage")
+    let pageData = try JSONEncoder().encode(pageReq)
+    let pageObj = try #require(JSONSerialization.jsonObject(with: pageData) as? [String: Any])
+    #expect(pageObj["gear_id"] as? String == "roto")
+    #expect(pageObj["lease_token"] as? String == "boot:4")
+    #expect(pageObj["page"] as? Int == 2)
 }
 
 @Test func eventAndReplyAndControlPresentationDecodeProperly() throws {

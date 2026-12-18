@@ -197,6 +197,14 @@ pub struct SelectSetup {
     pub setup: u8,
 }
 
+/// lease を持つアプリが、表に出すページ（Roto MIDI モードの Page 1–4 = 0..=3）を切り替える
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectGearPage {
+    pub gear_id: String,
+    pub lease_token: String,
+    pub page: u8,
+}
+
 /// setup の中身をまるごと書く。lease を持つアプリが、自分の台帳の setup にだけ。
 /// サービスが 全席の backup → START → 差分だけ SET / CLEAR → END → 読み戻し照合 をやる。
 /// 実行中は `configuring`、失敗は `config_error`。応答は受け付けた時点で返る
@@ -514,6 +522,22 @@ mod tests {
         .unwrap();
         assert_eq!(minimal.content.knobs.len(), 0);
         assert_eq!(minimal.content.switches[0].min, 0);
+    }
+
+    #[test]
+    fn select_gear_page_roundtrips() {
+        let request = SelectGearPage {
+            gear_id: "roto".into(),
+            lease_token: "boot:4".into(),
+            page: 2,
+        };
+        let json = serde_json::to_string(&request).unwrap();
+        assert_eq!(
+            json,
+            r#"{"gear_id":"roto","lease_token":"boot:4","page":2}"#
+        );
+        let back: SelectGearPage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, request);
     }
 
     #[test]

@@ -5,9 +5,10 @@
 //! 移植元は Ladyland の `RotoKit/RotoAdmin.swift`（ROTO-SETUP.app の解剖、2026-08-12 実機検証）。
 //!
 //! Roto は「MIDI モード + Serial で setup を焼く」で使う（mako 裁定 2026-10-16、
-//! creo mem_1Cg4TThd7VWzafHywhSsVG）。読み取り、切り替え（SET SETUP）、setup の中身の書き込み
-//! （START / END CONFIG UPDATE に挟んだ SET SETUP NAME / SET KNOB・SWITCH CONTROL CONFIG / CLEAR CONTROL CONFIG）。
-//! SET MODE / FACTORY RESET / CLEAR MIDI SETUP は持たない。
+//! creo mem_1Cg4TThd7VWzafHywhSsVG）。読み取り、切り替え（SET SETUP、および MIDI モード固定のページ切替
+//! SET MODE `set_midi_page`）、setup の中身の書き込み（START / END CONFIG UPDATE に挟んだ SET SETUP NAME /
+//! SET KNOB・SWITCH CONTROL CONFIG / CLEAR CONTROL CONFIG）。
+//! Plugin / Mix モード遷移や FACTORY RESET / CLEAR MIDI SETUP は持たない。
 //!
 //! 作法:
 //! - コマンド `5A <type> <sub> <長さ:2 BE> <data…>`、応答 `A5 <RC> <data…>`
@@ -30,6 +31,8 @@ pub const NAME_LEN: usize = 13;
 pub const SETUPS: u8 = 64;
 /// 1 つの setup の中のつまみ・ボタンの数（それぞれ 00〜1F）
 pub const CONTROLS: u8 = 32;
+/// 1 つの setup のページ数（32 席 ÷ 8 席 = 4 ページ: 00〜03）
+pub const PAGES: u8 = CONTROLS / 8;
 /// クリックの段ごとの名前の数
 pub const STEP_NAMES: usize = 16;
 
@@ -91,6 +94,13 @@ pub fn get_switch(setup: u8, control: u8) -> Vec<u8> {
 /// 保存領域は書き換えない — 書き込み（SET_* / CLEAR_*）とは別物（design 06）
 pub fn set_setup(setup: u8) -> Vec<u8> {
     request(MIDI, 0x03, &[setup])
+}
+
+/// SET MODE（01 03、MIDI モード固定）: 表に出すページ（0..=3 → Page 1..=4、PI = page * 8）を選ぶ。
+/// Roto は MIDI モード専用で運用するため AM = 0x00（MIDI）に固定し、`page >= PAGES`（4 以上）は `None` を返す。
+/// 応答は RC だけ（データ長 0）
+pub fn set_midi_page(page: u8) -> Option<Vec<u8>> {
+    (page < PAGES).then(|| request(GENERAL, 0x03, &[0x00, page * 8]))
 }
 
 // ---- 書き込み（design 06 の段 C）---------------------------------------------
@@ -563,6 +573,29 @@ mod tests {
     #[test]
     fn selecting_a_setup_is_one_byte_of_data() {
         assert_eq!(set_setup(6), [0x5A, 0x02, 0x03, 0x00, 0x01, 6]);
+    }
+
+    #[test]
+    fn selecting_a_midi_page_locks_midi_mode_and_multiplies_page_by_eight() {
+        assert_eq!(PAGES, 4);
+        assert_eq!(
+            set_midi_page(0).as_deref(),
+            Some(&[0x5A, 0x01, 0x03, 0x00, 0x02, 0x00, 0x00][..])
+        );
+        assert_eq!(
+            set_midi_page(1).as_deref(),
+            Some(&[0x5A, 0x01, 0x03, 0x00, 0x02, 0x00, 0x08][..])
+        );
+        assert_eq!(
+            set_midi_page(2).as_deref(),
+            Some(&[0x5A, 0x01, 0x03, 0x00, 0x02, 0x00, 0x10][..])
+        );
+        assert_eq!(
+            set_midi_page(3).as_deref(),
+            Some(&[0x5A, 0x01, 0x03, 0x00, 0x02, 0x00, 0x18][..])
+        );
+        assert_eq!(set_midi_page(4), None);
+        assert_eq!(set_midi_page(u8::MAX), None);
     }
 
     #[test]

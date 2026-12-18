@@ -14,7 +14,7 @@
 //! - 他のプロセスと同じポートに書かない。排他 open（O_EXLOCK + TIOCEXCL）。どちらも相手が守って
 //!   いる前提の仕組みで、排他を使わずに先に開いているプロセス（ROTO-SETUP など）は検出できない
 //! - **すべて同期（ブロックする）**。async の中から直接呼ばない — `spawn_blocking` か専用 thread で
-//! - いまは **読み取りだけ**。書き込みは報告と GO の後
+//! - 書き込みは `apply_setup`（控え保存・差分反映・読み戻し照合）、切り替えは `select_setup` と MIDI モード固定の `select_page`（0..=3）のみ
 
 use lnx_gear::roto_serial as rs;
 // 線の世話（port）は macOS だけ。Windows は design 07 の 5 段目
@@ -141,9 +141,11 @@ pub struct Applied {
 }
 
 #[cfg(target_os = "macos")]
-pub use port::{Session, apply_setup, list_serial_ports, read_all, select_setup, with_port};
+pub use port::{
+    Session, apply_setup, list_serial_ports, read_all, select_page, select_setup, with_port,
+};
 #[cfg(not(target_os = "macos"))]
-pub use unavailable::{apply_setup, select_setup};
+pub use unavailable::{apply_setup, select_page, select_setup};
 
 /// Serial の線の世話がまだ無い OS（Windows は design 07 の 5 段目）。setup の用事は受け付けたまま
 /// 終わらせず、理由を言って失敗する（`configuring` が戻り、`config_error` に出る）
@@ -151,6 +153,9 @@ pub use unavailable::{apply_setup, select_setup};
 mod unavailable {
     const REASON: &str = "ROTO serial is not available on this OS yet (design 07)";
     pub fn select_setup(_setup: u8) -> anyhow::Result<()> {
+        anyhow::bail!(REASON)
+    }
+    pub fn select_page(_page: u8) -> anyhow::Result<()> {
         anyhow::bail!(REASON)
     }
     pub fn apply_setup(
@@ -527,6 +532,17 @@ mod port {
         })
     }
 
+    /// MIDI モードのページ（0..=3 → Page 1..=4、PI = page * 8）を選ぶ（SET MODE 01 03、AM = 00 固定）。
+    /// 開く → 1 往復 → 閉じる（開きっぱなしにしないため MIDI CC は即復帰する）
+    pub fn select_page(page: u8) -> anyhow::Result<()> {
+        let frame = rs::set_midi_page(page)
+            .ok_or_else(|| anyhow::anyhow!("ROTO page out of range: {page} (expected 0..=3)"))?;
+        with_port(None, |s| match s.transact(&frame, 0)? {
+            (rs::RC_OK, _) => Ok(()),
+            (code, _) => anyhow::bail!("ROTO rejected SET MODE page {page} (rc={code:02X})"),
+        })
+    }
+
     // ---- IOKit: シリアルポートと USB の素性 ----
 
     use core_foundation::base::{CFType, TCFType};
@@ -723,6 +739,8 @@ mod tests {
     #[test]
     fn setup_jobs_fail_with_a_reason_where_serial_is_not_available() {
         let error = select_setup(2).unwrap_err().to_string();
+        assert!(error.contains("design 07"), "{error}");
+        let error = select_page(0).unwrap_err().to_string();
         assert!(error.contains("design 07"), "{error}");
         let dir = tempfile::tempdir().unwrap();
         let desired = crate::gear::roto_setup::Desired::default();

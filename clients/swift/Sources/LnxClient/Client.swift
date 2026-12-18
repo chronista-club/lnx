@@ -104,6 +104,11 @@ public final class Client: Sendable {
         try await request(SelectSetupRequest(gearID: gearID, leaseToken: leaseToken, setup: setup))
     }
 
+    /// lease を持つ間、表に出すページ（Roto MIDI モードの Page 1〜4 = 0...3）を切り替える。
+    public func selectGearPage(gearID: String, leaseToken: String, page: Int) async throws -> Snapshot {
+        try await request(SelectGearPageRequest(gearID: gearID, leaseToken: leaseToken, page: page))
+    }
+
     /// setup の中身をまるごと書く。
     public func applyGearSetup(
         gearID: String, leaseToken: String, setup: Int, content: SetupContent
@@ -278,6 +283,15 @@ private struct SelectSetupRequest: UnisonRequest, Sendable {
     var leaseToken: String
     var setup: Int
     enum CodingKeys: String, CodingKey { case gearID = "gear_id", leaseToken = "lease_token", setup }
+}
+
+struct SelectGearPageRequest: UnisonRequest, Sendable {
+    static let method = "SelectGearPage"
+    typealias Response = Reply
+    var gearID: String
+    var leaseToken: String
+    var page: Int
+    enum CodingKeys: String, CodingKey { case gearID = "gear_id", leaseToken = "lease_token", page }
 }
 
 private struct ApplyGearSetupRequest: UnisonRequest, Sendable {

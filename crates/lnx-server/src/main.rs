@@ -262,6 +262,9 @@ async fn main() -> Result<()> {
                                 SetupAction::Select => {
                                     lnx_server::gear::roto_admin::select_setup(job.setup)
                                 }
+                                SetupAction::SelectPage(page) => {
+                                    lnx_server::gear::roto_admin::select_page(*page)
+                                }
                                 SetupAction::Apply(desired) => {
                                     lnx_server::gear::roto_admin::apply_setup(
                                         job.setup,

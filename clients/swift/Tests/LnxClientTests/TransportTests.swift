@@ -75,6 +75,13 @@ func swiftSDKConnectsToRustAndAcknowledgesOnlyAfterAppCleanup() async throws {
         setup: 7,
         content: SetupContent(name: "SwiftTest")
     )
+    do {
+        _ = try await a.selectGearPage(gearID: "roto", leaseToken: rotoLease, page: 4)
+        Issue.record("out-of-range ROTO page 4 was accepted")
+    } catch let error as ProtocolFailure {
+        #expect(error.code == "invalid_request")
+    }
+    _ = try await a.selectGearPage(gearID: "roto", leaseToken: rotoLease, page: 2)
     var rotoSettled = try await a.snapshot()
     for _ in 0..<50 {
         if rotoSettled.gears.first(where: { $0.gearID == "roto" })?.configuring == false { break }
