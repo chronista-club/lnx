@@ -13,7 +13,7 @@ use lnx_surface::{ControlEdit, EditMode};
 use lnx_vp_plugin::{
     DispatchActionReply, DispatchActionRequest, LnxAction, NoticeTone, PaneChangedEvent,
     PaneNotice, PaneSnapshot, PendingTakeover, RPEEK_PROTOCOL_VERSION, RpeekHello, RpeekReply,
-    RpeekSessionState, SurfaceViewInput, build_lnx_pane, is_gear_expanded,
+    RpeekSessionState, SurfaceViewInput, build_lnx_pane, is_gear_expanded, is_vp_client_id,
 };
 use tokio::sync::broadcast::error::RecvError;
 use unison::network::{MessageType, NetworkError, channel::UnisonChannel};
@@ -198,6 +198,7 @@ fn project_current(
 ) -> (PaneSnapshot, StateFingerprint) {
     let gear_snap = {
         let rt = runtime.lock().expect("runtime mutex poisoned");
+        session.client_id = rt.resolve_rpeek_client_id(&session.client_id);
         let resolved_sess = rt
             .broker
             .session_for_client(&session.client_id)
@@ -337,6 +338,7 @@ async fn handle_dispatch_action(
         }
         LnxAction::SetLease { gear_id, enabled } => {
             let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            session.client_id = rt.resolve_rpeek_client_id(&session.client_id);
             let cur_info = rt.broker.gears.get(&gear_id).map(|g| {
                 (
                     g.name.clone(),
@@ -393,6 +395,7 @@ async fn handle_dispatch_action(
         }
         LnxAction::AssignGear { gear_id, client_id } => {
             let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            session.client_id = rt.resolve_rpeek_client_id(&session.client_id);
             let cur_info = rt.broker.gears.get(&gear_id).map(|g| {
                 (
                     g.name.clone(),
@@ -402,11 +405,18 @@ async fn handle_dispatch_action(
             });
             match cur_info {
                 Some((gear_name, rev, owner)) => {
+                    // 自分自身（session.client_id、または VP 同義の "vp" / "vantage-point"）が保持中の機材を
+                    // 他アプリや Off へ手放す場合は確認バナーを出さず 1 クリック（takeover = true）で即座に引き渡す。
+                    let self_owned_handoff = !session.client_id.is_empty()
+                        && owner.as_deref().is_some_and(|o| {
+                            o == session.client_id
+                                || (is_vp_client_id(o) && is_vp_client_id(&session.client_id))
+                        });
                     let res = rt.assign_gear(&AssignGear {
                         gear_id: gear_id.clone(),
                         client_id: client_id.clone(),
                         expected_revision: rev,
-                        takeover: false,
+                        takeover: self_owned_handoff,
                     });
                     rt.plan_setup_switches();
                     rt.log_flow();
@@ -446,6 +456,7 @@ async fn handle_dispatch_action(
         }
         LnxAction::ConfirmTakeover { gear_id } => {
             let mut rt = runtime.lock().expect("runtime mutex poisoned");
+            session.client_id = rt.resolve_rpeek_client_id(&session.client_id);
             let pending_match = session
                 .pending_takeover
                 .as_ref()

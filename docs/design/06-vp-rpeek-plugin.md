@@ -56,7 +56,7 @@ flowchart LR
 
 ### 2. セッション局所状態 `RpeekSessionState`（`data`）
 VP 側ホストを完全汎用（ステートレス描画器）に保つため、現在どの Rack モジュールを展開しているか・どの Surface セクションを開いているか・および Takeover 確認待ちバナーの状態は接続セッションごとの `RpeekSessionState` が保持する：
-- `client_id: String`（`Hello` で名乗ったクライアント識別子、例: `"vantage-point"`）
+- `client_id: String`（`Hello` で名乗ったクライアント識別子。`vp-daemon` の実 `gear` セッション識別子 `"vp"` が存在する場合は `"vantage-point"` も自動で `"vp"` に統一する）
 - `gear_session_id: String`（`GearRuntime` 内の論理セッション ID）
 - `selected_gear_id: Option<String>` / `expanded_gears: BTreeSet<String>` / `toggled_gears: BTreeSet<String>`（`1U → 2U–4U` インライン展開中の Gear 集合。初回は Surface 保有かつ接続中の先頭 Gear を自動展開可能）
 - `selected_section: SurfaceSectionTab`（`Faders | EqPan | Sends | MasterScenes`）
@@ -99,3 +99,4 @@ VP 側ホストを完全汎用（ステートレス描画器）に保つため�
 ## Status log
 
 - 2026-12-15: 実装・統合テスト（`vp_rpeek_channel` 5件）・Moody Blues レビュー通過に伴い Active 昇格（`mem_1Ci22EfJdByiBi5Ybr1Zga`）。
+- 2026-12-19: Inspect 専用機材（ROTO / LPD8）の `"vp"` Lease スイッチ抑止・`creo-inspector` 解放導線、および `"vantage-point"` → `"vp"` `client_id` 自動解決（`Runtime::resolve_rpeek_client_id`）を追加。
