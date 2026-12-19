@@ -56,7 +56,7 @@ plugin "lnx" title="Lnx" icon="plugs-connected" shortcut="cmd-shift-d" protocol-
 
 - `Lnx` Pane は [spec 05](05-plug-identify-and-rack.md) の統一 **Rack（`1U → 2U–4U` インライン展開モジュール）** に従い、上から順に以下を 1 ペインで表現する：
   1. **Rack Profile バー（`rack_profiles`）**: プロファイル切替 `Chips`（`default` および保存済みプロファイル）、現在の並び順・アプリ割当一式を名前付き保存する `PromptInput`（`rack.profile.save`）、およびカスタムプロファイル削除ボタン（`rack.profile.delete:<name>`）。
-  2. **Main Rack（`gears`）**: 現在接続中の全 Gear（`present == true`）を `rack.order` 順に **`1U` Rack Unit `Card`**（`PresenceDot`、`Maker Model` 型番プレート、種別・capability・USB `VID:PID` / `MIDI-CI PE`・ライブ `last_midi_summary` の `Pill`、ワンタップ VP Lease `Switch`）として縦積み表示する。`[展開]`（`gear.toggle_expand:<id>`）を開くとカード内部が `2U–4U` 相当へインライン展開し、以下を操作できる：
+  2. **Main Rack（`gears`）**: 現在接続中の全 Gear（`present == true`）を `rack.order` 順に **`1U` Rack Unit `Card`**（`PresenceDot`、`Maker Model` 型番プレート、種別・capability・USB `VID:PID` / `MIDI-CI PE`・ライブ `last_midi_summary` の `Pill`、ワンタップ VP Lease `Switch`）として縦積み表示する。ただし **ROTO / LPD8 は `creo-inspector`（`Inspect` タブ）専用機材** であるため、VP 向け UI 投影（`"vp"` / `"vantage-point"`）では `"Inspect 専用"` ピルを表示して VP Lease `Switch` を抑止し、旧設定で `"vp"` に誤割当されている場合は `"Inspect (creo-inspector) へ解放"` ワンクリック導線を出す（UI 投影上の誤操作防止であり、プロトコル層の明示操作は妨げない。また自クライアント保持中の機材を他アプリへ渡す際は確認バナーなしの 1 クリックで引き渡す）。`[展開]`（`gear.toggle_expand:<id>`）を開くとカード内部が `2U–4U` 相当へインライン展開し、以下を操作できる：
      - **全アプリ間の割当切替（`gear.assign:<id>:<client_id|off>`）** と、他アプリ保持中の競合時 `ConfirmBanner`（Takeover 確認）。
      - **過去接続アプリ履歴の個別削除ボタン（`client.forget:<client_id>`）**（オフライン履歴アプリのみ削除可）。
      - **上下スロット並び替え（`rack.move_up:<id>` / `rack.move_down:<id>`）** とカスタム型番上書き（`gear.rename:<id>`）。
@@ -68,3 +68,4 @@ plugin "lnx" title="Lnx" icon="plugs-connected" shortcut="cmd-shift-d" protocol-
 
 - 2026-12-15: `crates/lnx-vp-plugin`・`lnx-client::RpeekClient`・`lnx-server` `"vp-rpeek"` チャネル実装に伴い Active 昇格（`mem_1Ci22EfJdByiBi5Ybr1Zga`）。
 - 2026-12-17: [spec 05](05-plug-identify-and-rack.md) に合わせ Main Rack（`1U → 2U–4U` インライン展開）・クロスアプリ割当・過去アプリ履歴削除・Offline Bay・Rack Profile 対応へ拡張（`mem_1Ci5zR44QVXb8J6hKFCdhD`）。
+- 2026-12-19: VP の `Inspect` 専用機材規約に揃え、ROTO / LPD8 での VP 誤奪取抑止（`"Inspect 専用"` ピル・`creo-inspector` 解放導線）および `"vp"` / `"vantage-point"` `client_id` 自動統一を追加。

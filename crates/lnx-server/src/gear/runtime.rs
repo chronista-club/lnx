@@ -703,6 +703,28 @@ impl Runtime {
             .cloned()
             .unwrap_or_else(|| "?".into())
     }
+
+    /// `vp-daemon` は `gear` チャネルで `client_id = "vp"` を名乗る一方、`vp-rpeek` 側が `"vantage-point"`
+    /// を渡した場合でも、`"vantage-point"` 自身が live な `gear` セッションを持っていない限り、
+    /// `"vp"` の live セッション・履歴・割当があれば常に `"vp"` を優先して二重台帳化を防ぐ。
+    pub fn resolve_rpeek_client_id(&self, requested: &str) -> String {
+        let trimmed = requested.trim();
+        if self.broker.session_for_client(trimmed).is_some() {
+            return trimmed.to_string();
+        }
+        if trimmed == "vantage-point"
+            && (self.broker.session_for_client("vp").is_some()
+                || self.saved.initialized_clients.contains("vp")
+                || self
+                    .broker
+                    .gears
+                    .values()
+                    .any(|g| g.assignment.client_id.as_deref() == Some("vp")))
+        {
+            return "vp".to_string();
+        }
+        trimmed.to_string()
+    }
     pub fn set_enabled(&mut self, session: &str, request: &SetEnabled) -> anyhow::Result<()> {
         let mut candidate = self.broker.clone();
         if request.enabled {

@@ -1222,6 +1222,27 @@ fn friendly_kind_label(kind: &str) -> &'static str {
     }
 }
 
+/// ROTO / LPD8 は R-Peek `Inspect`（`creo-inspector` / Setup 9）が一元所有する Inspect 専用機材。
+/// VP の Lane 用 Lease（`"vp"`）と取り合わないよう、VP 向け R-Peek 表示では専用ピルと解放導線を出す。
+pub fn is_inspect_dedicated_gear(gear: &GearView) -> bool {
+    [
+        gear.state.profile_id.as_str(),
+        gear.state.gear_id.as_str(),
+        gear.state.name.as_str(),
+        gear.model.as_str(),
+    ]
+    .iter()
+    .any(|s| {
+        s.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| matches!(t, "roto" | "rotocontrol" | "lpd8" | "lpd8mk2"))
+    })
+}
+
+pub fn is_vp_client_id(client_id: &str) -> bool {
+    matches!(client_id.trim(), "vp" | "vantage-point")
+}
+
 fn build_routing_buttons(
     gear: &GearView,
     session: &RpeekSessionState,
@@ -1229,6 +1250,8 @@ fn build_routing_buttons(
 ) -> Vec<ButtonItem> {
     let gid = gear.state.gear_id.as_str();
     let current_owner = gear.state.assignment.client_id.as_deref();
+    let inspect_dedicated_in_vp =
+        is_vp_client_id(&session.client_id) && is_inspect_dedicated_gear(gear);
     let mut buttons = Vec::new();
 
     buttons.push(ButtonItem {
@@ -1244,7 +1267,28 @@ fn build_routing_buttons(
     });
 
     let mut seen = BTreeSet::new();
-    if !session.client_id.is_empty() {
+    if inspect_dedicated_in_vp {
+        // Inspect 専用機材は "vp" / "vantage-point" を候補から外し、未接続時でも Creo Inspector を常設する
+        seen.insert("vp".to_string());
+        seen.insert("vantage-point".to_string());
+        seen.insert("creo-inspector".to_string());
+        let inspect_connected = clients
+            .iter()
+            .any(|c| c.client_id == "creo-inspector" && c.connected);
+        let selected = current_owner == Some("creo-inspector");
+        let suffix = if inspect_connected { "" } else { " (推奨)" };
+        buttons.push(ButtonItem {
+            id: format!("assign.{gid}.creo-inspector"),
+            label: format!("Creo Inspector{suffix}"),
+            selected,
+            variant: if selected {
+                ButtonVariant::Primary
+            } else {
+                ButtonVariant::Secondary
+            },
+            action_id: format!("gear.assign:{gid}:creo-inspector"),
+        });
+    } else if !session.client_id.is_empty() {
         let cid = session.client_id.as_str();
         seen.insert(cid.to_string());
         let selected = current_owner == Some(cid);
@@ -1311,9 +1355,25 @@ fn build_rack_unit_card(
     let pres = gear_presence(gear, &session.gear_session_id, &session.client_id);
     let assigned_to_us = !session.client_id.is_empty()
         && gear.state.assignment.client_id.as_deref() == Some(session.client_id.as_str());
+    let inspect_dedicated_in_vp =
+        is_vp_client_id(&session.client_id) && is_inspect_dedicated_gear(gear);
+    let stale_vp_on_inspect_gear = inspect_dedicated_in_vp
+        && (pres == PanePresence::Online
+            || gear
+                .state
+                .assignment
+                .client_id
+                .as_deref()
+                .is_some_and(is_vp_client_id));
     let has_surface = surface.is_some();
 
     let mut pills = Vec::new();
+    if inspect_dedicated_in_vp {
+        pills.push(PillItem {
+            label: "Inspect 専用".into(),
+            tone: NoticeTone::Info,
+        });
+    }
     if !gear.capabilities.is_empty() {
         pills.push(PillItem {
             label: gear.capabilities.join(" · "),
@@ -1413,6 +1473,15 @@ fn build_rack_unit_card(
             selected: false,
             variant: ButtonVariant::Ghost,
             action_id: format!("rack.move_down:{gid}"),
+        });
+    }
+    if stale_vp_on_inspect_gear {
+        header_buttons.push(ButtonItem {
+            id: format!("release_inspect.{gid}"),
+            label: "Inspect (creo-inspector) へ解放".into(),
+            selected: false,
+            variant: ButtonVariant::Primary,
+            action_id: format!("gear.assign:{gid}:creo-inspector"),
         });
     }
     children.push(PaneNode::ButtonRow {
@@ -1538,19 +1607,21 @@ fn build_rack_unit_card(
         });
     }
 
+    let trailing_switch = (!inspect_dedicated_in_vp).then(|| SwitchControl {
+        id: format!("gear.lease.{gid}"),
+        label: "VP".into(),
+        checked: pres == PanePresence::Online || assigned_to_us,
+        enabled: !gear.configuring,
+        action_id: format!("gear.lease:{gid}"),
+    });
+
     PaneNode::Card {
         id: format!("gear.card.{gid}"),
         title: gear.display_title(),
         subtitle,
         presence: Some(pres),
         pills,
-        trailing_switch: Some(SwitchControl {
-            id: format!("gear.lease.{gid}"),
-            label: "VP".into(),
-            checked: pres == PanePresence::Online || assigned_to_us,
-            enabled: !gear.configuring,
-            action_id: format!("gear.lease:{gid}"),
-        }),
+        trailing_switch,
         children,
     }
 }
@@ -2323,5 +2394,132 @@ mod tests {
             value: ActionValue::Click,
         });
         assert!(invalid.is_err());
+    }
+
+    #[test]
+    fn inspect_dedicated_gears_hide_vp_lease_switch_and_offer_release_to_creo_inspector() {
+        let mut roto = sample_gear_view(
+            "roto",
+            "Melbourne Instruments ROTO-CONTROL",
+            true,
+            Phase::Active,
+            Some("creo-inspector"),
+            Some("sess-inspect"),
+        );
+        roto.kind = "knob_controller".into();
+
+        // lpd8 が旧設定で誤って "vp" に割り当てられているケース
+        let mut lpd8 = sample_gear_view(
+            "lpd8",
+            "AKAI LPD8 mk2",
+            true,
+            Phase::Waiting,
+            Some("vp"),
+            None,
+        );
+        lpd8.state.profile_id = "lpd8".into();
+        lpd8.kind = "pad_controller".into();
+
+        let fgdp = sample_gear_view("fgdp", "Yamaha FGDP-50", true, Phase::Off, None, None);
+        let rotor_synth =
+            sample_gear_view("rotor", "Custom Rotor Synth", true, Phase::Off, None, None);
+
+        assert!(is_inspect_dedicated_gear(&roto));
+        assert!(is_inspect_dedicated_gear(&lpd8));
+        assert!(!is_inspect_dedicated_gear(&fgdp));
+        assert!(
+            !is_inspect_dedicated_gear(&rotor_synth),
+            "arbitrary 'Rotor' name must not false-match roto"
+        );
+
+        let gear_snap = GearSnapshot {
+            protocol_version: 1,
+            server_epoch: "epoch-3".into(),
+            sequence: 5,
+            session_id: "sess-vp".into(),
+            service: Default::default(),
+            gears: vec![roto, lpd8, fgdp],
+            clients: vec![ClientEntry {
+                client_id: "ladyland".into(),
+                display_name: "Ladyland".into(),
+                connected: true,
+            }],
+            rack: Default::default(),
+        };
+
+        let mut session = RpeekSessionState {
+            client_id: "vp".into(),
+            gear_session_id: "sess-vp".into(),
+            ..Default::default()
+        };
+        session.expanded_gears.insert("roto".into());
+        session.expanded_gears.insert("lpd8".into());
+
+        let pane = build_lnx_pane(&session, &gear_snap, &BTreeMap::new());
+
+        // 1. roto / lpd8 の 1U カードには VP 用 trailing_switch が無く、"Inspect 専用" ピルが付く
+        let roto_card = pane
+            .find_node(|n| match n {
+                PaneNode::Card {
+                    id,
+                    pills,
+                    trailing_switch,
+                    ..
+                } if id == "gear.card.roto" => Some((pills.clone(), trailing_switch.clone())),
+                _ => None,
+            })
+            .expect("roto card");
+        assert!(roto_card.1.is_none(), "roto must not show VP lease switch");
+        assert!(roto_card.0.iter().any(|p| p.label == "Inspect 専用"));
+
+        // 2. "vp" が誤保持している lpd8 にはワンクリックで creo-inspector へ渡すボタンが出る
+        let has_release_btn = pane
+            .find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "rack.unit.bar.lpd8" => buttons
+                    .iter()
+                    .any(|b| b.action_id == "gear.assign:lpd8:creo-inspector")
+                    .then_some(()),
+                _ => None,
+            })
+            .is_some();
+        assert!(
+            has_release_btn,
+            "stale VP assignment on lpd8 must offer one-click release to creo-inspector"
+        );
+
+        // 3. 展開時のルーティング候補に "VP (この画面)" は出ず、"Creo Inspector" が必ず含まれる
+        let roto_routing = pane
+            .find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "routing.roto" => {
+                    Some(buttons.clone())
+                }
+                _ => None,
+            })
+            .expect("routing.roto");
+        assert!(
+            !roto_routing
+                .iter()
+                .any(|b| b.action_id == "gear.assign:roto:vp"),
+            "VP must not appear as routing target for roto"
+        );
+        assert!(
+            roto_routing
+                .iter()
+                .any(|b| b.action_id == "gear.assign:roto:creo-inspector"),
+            "creo-inspector must always appear as routing target for roto"
+        );
+
+        // 4. 通常機材 fgdp には従来どおり VP trailing_switch が付く
+        let fgdp_switch = pane
+            .find_node(|n| match n {
+                PaneNode::Card {
+                    id,
+                    trailing_switch,
+                    ..
+                } if id == "gear.card.fgdp" => Some(trailing_switch.clone()),
+                _ => None,
+            })
+            .flatten();
+        assert!(fgdp_switch.is_some(), "fgdp must keep VP lease switch");
     }
 }

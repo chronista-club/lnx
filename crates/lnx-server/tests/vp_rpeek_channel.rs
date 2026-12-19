@@ -617,3 +617,154 @@ async fn vp_rpeek_rack_actions_route_any_gear_across_apps_forget_history_and_man
     ladyland.close().await.unwrap();
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn vp_rpeek_maps_vantage_point_alias_to_live_vp_daemon_client_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    // lpd8 も追加し、過去に旧 "vantage-point" 名義で割当・履歴が残っている既存環境を再現する
+    {
+        let mut rt = service.runtime.lock().unwrap();
+        rt.broker.add_gear("lpd8", "lpd8", true);
+        rt.assign_gear(&lnx_protocol::wire::AssignGear {
+            gear_id: "lpd8".into(),
+            client_id: Some("vantage-point".into()),
+            expected_revision: 0,
+            takeover: false,
+        })
+        .unwrap();
+    }
+
+    // vp-daemon real production client_id on `gear` channel is "vp"
+    let (vp_daemon, daemon_snap) = Client::connect(
+        &service.endpoint,
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            client_id: "vp".into(),
+            display_name: "Vantage Point".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+            native_midi: false,
+            initial_enabled_profiles: vec![],
+        },
+    )
+    .await
+    .unwrap();
+
+    // vp-daemon が誤って roto を active lease で保持している状態を作る
+    let roto_rev = daemon_snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "roto")
+        .unwrap()
+        .state
+        .assignment
+        .revision;
+    let _ = vp_daemon
+        .set_enabled(&lnx_protocol::wire::SetEnabled {
+            gear_id: "roto".into(),
+            enabled: true,
+            expected_revision: roto_rev,
+            takeover: false,
+        })
+        .await
+        .unwrap();
+
+    // vp-app R-Peek connects with "vantage-point" -> even with stale "vantage-point" history,
+    // must bind to live "vp" session AND allow 1-click self-handoff of both roto ("vp") and lpd8 ("vantage-point")!
+    let (rpeek, _) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point R-Peek".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.lease:l6max".into(),
+            value: ActionValue::Bool(true),
+        })
+        .await
+        .unwrap();
+    assert!(reply.ok);
+
+    // 1. Active "vp" lease on roto -> 1-click release to "creo-inspector" without ConfirmBanner
+    let release_reply = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.assign:roto:creo-inspector".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(release_reply.ok);
+    assert!(
+        release_reply
+            .pane
+            .find_node(|n| match n {
+                PaneNode::ConfirmBanner { .. } => Some(()),
+                _ => None,
+            })
+            .is_none(),
+        "self-owned handoff to creo-inspector must complete in 1 click without ConfirmBanner"
+    );
+
+    // 2. Legacy "vantage-point" assignment on lpd8 -> also 1-click release to "creo-inspector" without ConfirmBanner
+    let legacy_release = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.assign:lpd8:creo-inspector".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(legacy_release.ok);
+    assert!(
+        legacy_release
+            .pane
+            .find_node(|n| match n {
+                PaneNode::ConfirmBanner { .. } => Some(()),
+                _ => None,
+            })
+            .is_none(),
+        "legacy 'vantage-point' assignment must also release in 1 click from VP session"
+    );
+
+    let snap = vp_daemon.snapshot().await.unwrap();
+    let l6max = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "l6max")
+        .unwrap();
+    assert_eq!(l6max.state.assignment.client_id.as_deref(), Some("vp"));
+    assert_eq!(l6max.state.phase, lnx_protocol::Phase::Active);
+    assert_eq!(
+        l6max.state.lease.as_ref().map(|l| l.session_id.as_str()),
+        Some(daemon_snap.session_id.as_str())
+    );
+    let roto = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "roto")
+        .unwrap();
+    assert_eq!(
+        roto.state.assignment.client_id.as_deref(),
+        Some("creo-inspector")
+    );
+    let lpd8 = snap
+        .gears
+        .iter()
+        .find(|g| g.state.gear_id == "lpd8")
+        .unwrap();
+    assert_eq!(
+        lpd8.state.assignment.client_id.as_deref(),
+        Some("creo-inspector")
+    );
+
+    rpeek.close().await.unwrap();
+    vp_daemon.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}
