@@ -100,3 +100,4 @@ VP 側ホストを完全汎用（ステートレス描画器）に保つため�
 
 - 2026-12-15: 実装・統合テスト（`vp_rpeek_channel` 5件）・Moody Blues レビュー通過に伴い Active 昇格（`mem_1Ci22EfJdByiBi5Ybr1Zga`）。
 - 2026-12-19: Inspect 専用機材（ROTO / LPD8）の `"vp"` Lease スイッチ抑止・`creo-inspector` 解放導線、および `"vantage-point"` → `"vp"` `client_id` 自動解決（`Runtime::resolve_rpeek_client_id`）を追加。
+- 2026-12-20: `PaneNode::Card` に `header_action_id` / `expanded`（`#[serde(default)]`）を追加し、未展開の Rack モジュールから `pills` と展開専用ボタン行を省いて 2 行（タイトル＋トグル / サブタイトル）に圧縮。

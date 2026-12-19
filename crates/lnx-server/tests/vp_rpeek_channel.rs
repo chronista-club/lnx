@@ -768,3 +768,116 @@ async fn vp_rpeek_maps_vantage_point_alias_to_live_vp_daemon_client_id() {
     vp_daemon.close().await.unwrap();
     service.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn vp_rpeek_toggle_expand_collapses_default_surface_gear_on_first_click_even_after_stale_selection()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _console, _midi) = start_with_l6max_and_roto(dir.path()).await;
+
+    // 一時的な offline gear (minilab) を追加
+    {
+        let mut rt = service.runtime.lock().unwrap();
+        rt.broker.add_gear("minilab", "MiniLab mkII", false);
+    }
+
+    let (rpeek, initial_pane) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point R-Peek".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // 初期状態: l6max (Surface) はデフォルト展開 (expanded == Some(true))、roto は 2行折りたたみ (expanded == Some(false))
+    let card_expanded = |pane: &lnx_vp_plugin::PaneSnapshot, card_id: &str| -> Option<bool> {
+        pane.find_node(|n| match n {
+            PaneNode::Card { id, expanded, .. } if id == card_id => *expanded,
+            _ => None,
+        })
+    };
+    assert_eq!(card_expanded(&initial_pane, "gear.card.l6max"), Some(true));
+    assert_eq!(card_expanded(&initial_pane, "gear.card.roto"), Some(false));
+
+    // 1. selected_gear_id が None の状態から l6max を 1 回クリック -> 1 クリック目で即座に折りたたまれること
+    let first_collapse = rpeek
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.toggle_expand:l6max".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(first_collapse.ok);
+    assert_eq!(
+        card_expanded(&first_collapse.pane, "gear.card.l6max"),
+        Some(false),
+        "default-expanded l6max must collapse on first click"
+    );
+
+    // 2. 新規セッションで offline gear (minilab) を展開して selected_gear_id = Some("minilab") にした後、
+    //    minilab を forget して stale selected_gear_id を作っても、l6max の初回クリックが 1 回で折りたたまれること
+    let (rpeek2, _) = RpeekClient::connect(
+        &service.endpoint,
+        RpeekHello {
+            protocol_version: RPEEK_PROTOCOL_VERSION,
+            client_id: "vantage-point".into(),
+            display_name: "Vantage Point R-Peek 2".into(),
+            auth_token: service.endpoint.auth_token.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let expand_minilab = rpeek2
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.toggle_expand:minilab".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(expand_minilab.ok);
+    assert_eq!(
+        card_expanded(&expand_minilab.pane, "offline.card.minilab"),
+        Some(true)
+    );
+    // offline gear が selected_gear_id になっても Main Rack 側の l6max はデフォルト展開のまま維持される
+    assert_eq!(
+        card_expanded(&expand_minilab.pane, "gear.card.l6max"),
+        Some(true)
+    );
+
+    let forget_minilab = rpeek2
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.forget:minilab".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(forget_minilab.ok);
+    assert_eq!(
+        card_expanded(&forget_minilab.pane, "gear.card.l6max"),
+        Some(true)
+    );
+
+    let collapse_after_stale = rpeek2
+        .dispatch_action(&DispatchActionRequest {
+            action_id: "gear.toggle_expand:l6max".into(),
+            value: ActionValue::Click,
+        })
+        .await
+        .unwrap();
+    assert!(collapse_after_stale.ok);
+    assert_eq!(
+        card_expanded(&collapse_after_stale.pane, "gear.card.l6max"),
+        Some(false),
+        "l6max must still collapse on first click even when selected_gear_id held a forgotten/offline gear"
+    );
+
+    rpeek.close().await.unwrap();
+    rpeek2.close().await.unwrap();
+    service.shutdown().await.unwrap();
+}
