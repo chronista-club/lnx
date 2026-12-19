@@ -429,6 +429,10 @@ pub enum PaneNode {
         presence: Option<PanePresence>,
         pills: Vec<PillItem>,
         trailing_switch: Option<SwitchControl>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        header_action_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expanded: Option<bool>,
         children: Vec<PaneNode>,
     },
     ConfirmBanner {
@@ -969,17 +973,16 @@ impl PaneSnapshot {
     }
 }
 
-fn resolve_default_expanded_gear_id(
+pub fn resolve_default_expanded_gear_id(
     session: &RpeekSessionState,
     gear_snapshot: &GearSnapshot,
     surfaces: &BTreeMap<String, SurfaceViewInput<'_>>,
 ) -> Option<String> {
     if let Some(ref wanted) = session.selected_gear_id
-        && (gear_snapshot
+        && gear_snapshot
             .gears
             .iter()
-            .any(|g| &g.state.gear_id == wanted)
-            || surfaces.contains_key(wanted))
+            .any(|g| g.state.present && &g.state.gear_id == wanted)
     {
         return Some(wanted.clone());
     }
@@ -1368,95 +1371,80 @@ fn build_rack_unit_card(
     let has_surface = surface.is_some();
 
     let mut pills = Vec::new();
-    if inspect_dedicated_in_vp {
-        pills.push(PillItem {
-            label: "Inspect 専用".into(),
-            tone: NoticeTone::Info,
-        });
-    }
-    if !gear.capabilities.is_empty() {
-        pills.push(PillItem {
-            label: gear.capabilities.join(" · "),
-            tone: NoticeTone::Info,
-        });
-    }
-    if gear.midi_ci_pe {
-        pills.push(PillItem {
-            label: "MIDI 2.0 / CI-PE".into(),
-            tone: NoticeTone::Info,
-        });
-    } else if let Some(ref usb) = gear.usb_id {
-        pills.push(PillItem {
-            label: format!("USB {usb}"),
-            tone: NoticeTone::Info,
-        });
-    }
-
-    match (
-        &gear.state.phase,
-        gear.state.assignment.client_id.as_deref(),
-    ) {
-        (Phase::Active, Some(owner)) if pres == PanePresence::Online => {
+    if expanded {
+        if inspect_dedicated_in_vp {
             pills.push(PillItem {
-                label: format!("Active: {owner}"),
+                label: "Inspect 専用".into(),
                 tone: NoticeTone::Info,
             });
         }
-        (Phase::Active | Phase::Releasing, Some(owner)) => {
+        if !gear.capabilities.is_empty() {
             pills.push(PillItem {
-                label: format!("使用中: {owner}"),
-                tone: NoticeTone::Warning,
-            });
-        }
-        (Phase::Waiting, Some(owner)) => {
-            pills.push(PillItem {
-                label: format!("起動待ち: {owner}"),
-                tone: NoticeTone::Warning,
-            });
-        }
-        (Phase::Off, _) if has_surface => {
-            pills.push(PillItem {
-                label: "Surface 共有同期".into(),
+                label: gear.capabilities.join(" · "),
                 tone: NoticeTone::Info,
             });
         }
-        _ => {}
+        if gear.midi_ci_pe {
+            pills.push(PillItem {
+                label: "MIDI 2.0 / CI-PE".into(),
+                tone: NoticeTone::Info,
+            });
+        } else if let Some(ref usb) = gear.usb_id {
+            pills.push(PillItem {
+                label: format!("USB {usb}"),
+                tone: NoticeTone::Info,
+            });
+        }
+        if let Some(setup) = gear.current_setup {
+            pills.push(PillItem {
+                label: format!("Setup #{}", setup + 1),
+                tone: NoticeTone::Info,
+            });
+        }
+        if let Some(ref midi_sum) = gear.last_midi_summary {
+            pills.push(PillItem {
+                label: format!("MIDI {midi_sum}"),
+                tone: NoticeTone::Info,
+            });
+        }
     }
 
-    if let Some(setup) = gear.current_setup {
-        pills.push(PillItem {
-            label: format!("Setup #{}", setup + 1),
-            tone: NoticeTone::Info,
-        });
+    let status_segment = if inspect_dedicated_in_vp {
+        match gear.state.assignment.client_id.as_deref() {
+            Some("creo-inspector") => "Inspect 専用 · creo-inspector".to_string(),
+            Some(owner) => format!("Inspect 専用 · 割当: {owner}"),
+            None => "Inspect 専用 · Off".to_string(),
+        }
+    } else {
+        match (
+            &gear.state.phase,
+            gear.state.assignment.client_id.as_deref(),
+        ) {
+            (Phase::Active, Some(owner)) if pres == PanePresence::Online => {
+                format!("Active: {owner}")
+            }
+            (Phase::Active | Phase::Releasing, Some(owner)) => format!("使用中: {owner}"),
+            (Phase::Waiting, Some(owner)) => format!("起動待ち: {owner}"),
+            (Phase::Off, Some(owner)) if has_surface => {
+                format!("Surface 共有同期 · 割当: {owner}")
+            }
+            (Phase::Off, None) if has_surface => "Surface 共有同期".to_string(),
+            (_, Some(owner)) => format!("割当: {owner}"),
+            _ => "Off".to_string(),
+        }
+    };
+    let mut subtitle_text = format!("{} · {status_segment}", friendly_kind_label(&gear.kind));
+    if !expanded {
+        if let Some(setup) = gear.current_setup {
+            subtitle_text.push_str(&format!(" · Setup #{}", setup + 1));
+        } else if let Some(ref midi_sum) = gear.last_midi_summary {
+            subtitle_text.push_str(&format!(" · {midi_sum}"));
+        }
     }
-    if let Some(ref midi_sum) = gear.last_midi_summary {
-        pills.push(PillItem {
-            label: format!("MIDI {midi_sum}"),
-            tone: NoticeTone::Info,
-        });
-    }
-
-    let owner_label = gear.state.assignment.client_id.as_deref().unwrap_or("Off");
-    let subtitle = Some(format!(
-        "{} · 割当: {}",
-        friendly_kind_label(&gear.kind),
-        owner_label
-    ));
+    let subtitle = Some(subtitle_text);
 
     let mut children = Vec::new();
-    let mut header_buttons = vec![ButtonItem {
-        id: format!("expand.{gid}"),
-        label: if expanded {
-            "▲ 1U に畳む".into()
-        } else if has_surface {
-            "▼ 展開 (4U Surface & 割当)".into()
-        } else {
-            "▼ 展開 (2U 割当 & 詳細)".into()
-        },
-        selected: expanded,
-        variant: ButtonVariant::Ghost,
-        action_id: format!("gear.toggle_expand:{gid}"),
-    }];
+    let mut header_buttons = Vec::new();
     if expanded && can_move_up {
         header_buttons.push(ButtonItem {
             id: format!("move_up.{gid}"),
@@ -1484,11 +1472,13 @@ fn build_rack_unit_card(
             action_id: format!("gear.assign:{gid}:creo-inspector"),
         });
     }
-    children.push(PaneNode::ButtonRow {
-        id: format!("rack.unit.bar.{gid}"),
-        label: None,
-        buttons: header_buttons,
-    });
+    if !header_buttons.is_empty() {
+        children.push(PaneNode::ButtonRow {
+            id: format!("rack.unit.bar.{gid}"),
+            label: None,
+            buttons: header_buttons,
+        });
+    }
 
     if let Some(ref err) = gear.error {
         children.push(PaneNode::KeyValue {
@@ -1622,6 +1612,8 @@ fn build_rack_unit_card(
         presence: Some(pres),
         pills,
         trailing_switch,
+        header_action_id: Some(format!("gear.toggle_expand:{gid}")),
+        expanded: Some(expanded),
         children,
     }
 }
@@ -1632,50 +1624,61 @@ fn build_offline_bay_card(
     clients: &[ClientEntry],
 ) -> PaneNode {
     let gid = gear.state.gear_id.as_str();
+    let expanded = is_gear_expanded(gid, session, None);
     let owner_label = gear.state.assignment.client_id.as_deref().unwrap_or("Off");
 
-    let mut children = vec![
-        PaneNode::ButtonRow {
-            id: format!("offline.routing.{gid}"),
-            label: Some("次回接続時の事前割当".into()),
-            buttons: build_routing_buttons(gear, session, clients),
-        },
-        PaneNode::ButtonRow {
-            id: format!("offline.forget.{gid}"),
-            label: None,
-            buttons: vec![ButtonItem {
-                id: format!("gear.forget.{gid}"),
-                label: "台帳から削除 (Forget Gear)".into(),
-                selected: false,
-                variant: ButtonVariant::Danger,
-                action_id: format!("gear.forget:{gid}"),
-            }],
-        },
-    ];
-    if let Some(ref usb) = gear.usb_id {
-        children.insert(
-            0,
-            PaneNode::KeyValue {
-                label: "USB ID".into(),
-                value: usb.clone(),
-                tone: None,
+    let (pills, children) = if expanded {
+        let mut children = vec![
+            PaneNode::ButtonRow {
+                id: format!("offline.routing.{gid}"),
+                label: Some("次回接続時の事前割当".into()),
+                buttons: build_routing_buttons(gear, session, clients),
             },
-        );
-    }
+            PaneNode::ButtonRow {
+                id: format!("offline.forget.{gid}"),
+                label: None,
+                buttons: vec![ButtonItem {
+                    id: format!("gear.forget.{gid}"),
+                    label: "台帳から削除 (Forget Gear)".into(),
+                    selected: false,
+                    variant: ButtonVariant::Danger,
+                    action_id: format!("gear.forget:{gid}"),
+                }],
+            },
+        ];
+        if let Some(ref usb) = gear.usb_id {
+            children.insert(
+                0,
+                PaneNode::KeyValue {
+                    label: "USB ID".into(),
+                    value: usb.clone(),
+                    tone: None,
+                },
+            );
+        }
+        (
+            vec![PillItem {
+                label: "Offline".into(),
+                tone: NoticeTone::Warning,
+            }],
+            children,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
 
     PaneNode::Card {
         id: format!("offline.card.{gid}"),
         title: gear.display_title(),
         subtitle: Some(format!(
-            "未接続 · {} · 予約割当: {owner_label}",
+            "{} · 未接続 · 予約: {owner_label}",
             friendly_kind_label(&gear.kind)
         )),
         presence: Some(PanePresence::Offline),
-        pills: vec![PillItem {
-            label: "Offline".into(),
-            tone: NoticeTone::Warning,
-        }],
+        pills,
         trailing_switch: None,
+        header_action_id: Some(format!("gear.toggle_expand:{gid}")),
+        expanded: Some(expanded),
         children,
     }
 }
@@ -2286,7 +2289,7 @@ mod tests {
             })
             .is_some()
         );
-        // Offline Bay section with ForgetGear button
+        // Offline Bay section: 折りたたみ時は 2 行のみ（pills と children が空）、展開すると割当と ForgetGear が出る
         let offline_sec = pane
             .sections
             .iter()
@@ -2295,15 +2298,40 @@ mod tests {
         assert!(offline_sec.collapsible && offline_sec.default_collapsed);
         assert!(
             pane.find_node(|n| match n {
-                PaneNode::ButtonRow { id, buttons, .. } if id == "offline.forget.minilab" => {
-                    buttons
-                        .iter()
-                        .any(|b| b.action_id == "gear.forget:minilab")
-                        .then_some(())
+                PaneNode::Card {
+                    id,
+                    pills,
+                    children,
+                    header_action_id,
+                    expanded,
+                    ..
+                } if id == "offline.card.minilab" => {
+                    (pills.is_empty()
+                        && children.is_empty()
+                        && header_action_id.as_deref() == Some("gear.toggle_expand:minilab")
+                        && *expanded == Some(false))
+                    .then_some(())
                 }
                 _ => None,
             })
-            .is_some()
+            .is_some(),
+            "collapsed offline card must stay 2 lines"
+        );
+
+        session.expanded_gears.insert("minilab".into());
+        let expanded_pane = build_lnx_pane(&session, &gear_snap, &BTreeMap::new());
+        assert!(
+            expanded_pane
+                .find_node(|n| match n {
+                    PaneNode::ButtonRow { id, buttons, .. } if id == "offline.forget.minilab" => {
+                        buttons
+                            .iter()
+                            .any(|b| b.action_id == "gear.forget:minilab")
+                            .then_some(())
+                    }
+                    _ => None,
+                })
+                .is_some()
         );
     }
 
@@ -2509,17 +2537,45 @@ mod tests {
             "creo-inspector must always appear as routing target for roto"
         );
 
-        // 4. 通常機材 fgdp には従来どおり VP trailing_switch が付く
-        let fgdp_switch = pane
+        // 4. 通常機材 fgdp（未展開）は 2 行構成（title + trailing_switch / subtitle）で pills と children が空、
+        //    かつ header_action_id で見出しクリック展開できること
+        let fgdp_card = pane
             .find_node(|n| match n {
                 PaneNode::Card {
                     id,
+                    subtitle,
+                    pills,
                     trailing_switch,
+                    header_action_id,
+                    expanded,
+                    children,
                     ..
-                } if id == "gear.card.fgdp" => Some(trailing_switch.clone()),
+                } if id == "gear.card.fgdp" => Some((
+                    subtitle.clone(),
+                    pills.clone(),
+                    trailing_switch.clone(),
+                    header_action_id.clone(),
+                    *expanded,
+                    children.clone(),
+                )),
                 _ => None,
             })
-            .flatten();
-        assert!(fgdp_switch.is_some(), "fgdp must keep VP lease switch");
+            .expect("fgdp card");
+        assert!(fgdp_card.0.is_some(), "2行目の subtitle を持つこと");
+        assert!(
+            fgdp_card.1.is_empty(),
+            "折りたたみ時は pills を出さず2行に収めること"
+        );
+        assert!(fgdp_card.2.is_some(), "fgdp must keep VP lease switch");
+        assert_eq!(
+            fgdp_card.3.as_deref(),
+            Some("gear.toggle_expand:fgdp"),
+            "見出しクリックで展開トグルできること"
+        );
+        assert_eq!(fgdp_card.4, Some(false));
+        assert!(
+            fgdp_card.5.is_empty(),
+            "折りたたみ時は余分な展開ボタン行を持たず2行に収めること"
+        );
     }
 }

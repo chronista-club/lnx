@@ -191,6 +191,27 @@ fn rpeek_error(code: &str, message: &str) -> RpeekReply {
     }
 }
 
+fn build_surface_inputs<'a>(
+    console_snaps: &'a BTreeMap<String, ConsoleSnapshot>,
+) -> BTreeMap<String, SurfaceViewInput<'a>> {
+    console_snaps
+        .iter()
+        .map(|(id, s)| {
+            (
+                id.clone(),
+                SurfaceViewInput {
+                    gear_id: s.gear_id.as_str(),
+                    spec: &s.spec,
+                    values: &s.values,
+                    agent_available: s.agent_available,
+                    revision: s.revision,
+                    script_error: s.script_error.as_deref(),
+                },
+            )
+        })
+        .collect()
+}
+
 fn project_current(
     runtime: &Arc<Mutex<Runtime>>,
     console: Option<&ConsoleHub>,
@@ -236,22 +257,7 @@ fn project_current(
         })
         .collect();
 
-    let surface_inputs: BTreeMap<String, SurfaceViewInput<'_>> = console_snaps
-        .iter()
-        .map(|(id, s)| {
-            (
-                id.clone(),
-                SurfaceViewInput {
-                    gear_id: s.gear_id.as_str(),
-                    spec: &s.spec,
-                    values: &s.values,
-                    agent_available: s.agent_available,
-                    revision: s.revision,
-                    script_error: s.script_error.as_deref(),
-                },
-            )
-        })
-        .collect();
+    let surface_inputs = build_surface_inputs(&console_snaps);
 
     let pane = build_lnx_pane(session, &gear_snap, &surface_inputs);
     let fp = StateFingerprint {
@@ -316,8 +322,28 @@ async fn handle_dispatch_action(
             session.revision = session.revision.wrapping_add(1);
         }
         LnxAction::ToggleExpandGear { gear_id } => {
-            let default_expanded = session.selected_gear_id.as_deref();
-            let currently_open = is_gear_expanded(&gear_id, session, default_expanded);
+            let default_expanded = {
+                let gear_snap = {
+                    let rt = runtime.lock().expect("runtime mutex poisoned");
+                    gear_snapshot(&rt, &session.gear_session_id)
+                };
+                let is_present = gear_snap
+                    .gears
+                    .iter()
+                    .any(|g| g.state.gear_id == gear_id && g.state.present);
+                if is_present {
+                    let console_snaps = console.map(ConsoleHub::all_snapshots).unwrap_or_default();
+                    let surface_inputs = build_surface_inputs(&console_snaps);
+                    lnx_vp_plugin::resolve_default_expanded_gear_id(
+                        session,
+                        &gear_snap,
+                        &surface_inputs,
+                    )
+                } else {
+                    None
+                }
+            };
+            let currently_open = is_gear_expanded(&gear_id, session, default_expanded.as_deref());
             if currently_open {
                 session.expanded_gears.remove(&gear_id);
                 session.collapsed_gears.insert(gear_id);
