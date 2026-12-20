@@ -8,16 +8,16 @@ use serde_json::{Value, json};
 use unison::network::quic::QuicClient;
 use unison::network::{MessageType, ProtocolClient};
 
-const CONFIG: &str = r#"
+const CONFIG: &str = r##"
     name = "lnx-test"
 
     [[servers]]
-    id = "ladyland.field"
-    name = "Ladyland Field"
+    id = "club.field"
+    name = "#studio"
     kind = "field"
     host = "localhost"
     port = 7879
-"#;
+"##;
 
 #[tokio::test]
 async fn 窓を開けると名乗りと心拍が来て一覧が引ける() {
@@ -55,7 +55,7 @@ async fn 窓を開けると名乗りと心拍が来て一覧が引ける() {
     // registry: List → 設定ファイルの一覧
     let registry = client.open_channel("registry").await.unwrap();
     let list: Value = registry.request("List", &json!({})).await.unwrap();
-    assert_eq!(list["servers"][0]["id"], "ladyland.field");
+    assert_eq!(list["servers"][0]["id"], "club.field");
     assert_eq!(list["servers"][0]["port"], 7879);
 
     handle.shutdown().await.unwrap();

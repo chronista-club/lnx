@@ -546,7 +546,7 @@ actor FakeTransport: LnxTransport {
 
 actor FakeSession: LnxSession {
     static let welcome = Welcome(serverName: "fake", serverVersion: "0.0.0", serverTimeMs: 42)
-    static let servers = [RemoteServer(id: "ladyland.field", name: "Ladyland Field", kind: "field", host: "h", port: 7879)]
+    static let servers = [RemoteServer(id: "club.field", name: "#studio", kind: "field", host: "h", port: 7879)]
 
     private let heartbeatStream: AsyncStream<Heartbeat>
     private let heartbeatSink: AsyncStream<Heartbeat>.Continuation

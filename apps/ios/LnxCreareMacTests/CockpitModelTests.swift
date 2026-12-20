@@ -144,7 +144,7 @@ struct CockpitModelTests {
 
     @Test("Registry: 未接続時は古い一覧を見せず disconnected、接続時のみ empty / listed を返す")
     func registryStateDependsOnLinkConnection() {
-        let sample = [RemoteServer(id: "ladyland.field", name: "Ladyland Field", kind: "field", host: "127.0.0.1", port: 7879)]
+        let sample = [RemoteServer(id: "club.field", name: "#studio", kind: "field", host: "127.0.0.1", port: 7879)]
         let welcome = Welcome(serverName: "lnx-mac", serverVersion: "0.3.0", serverTimeMs: 0)
 
         #expect(CockpitRegistryState.resolve(linkState: .idle, servers: sample) == .disconnected)

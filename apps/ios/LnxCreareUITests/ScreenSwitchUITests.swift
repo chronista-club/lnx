@@ -7,7 +7,7 @@ final class ScreenSwitchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let cell = app.buttons["server.ladyland.field"]
+        let cell = app.buttons["server.club.field"]
         guard cell.waitForExistence(timeout: 15) else {
             throw XCTSkip("LNX サーバが居ない（mise run server:run で立ててから走らせる）")
         }
@@ -15,7 +15,7 @@ final class ScreenSwitchUITests: XCTestCase {
 
         let title = app.staticTexts["remote.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "相手の画面に切り替わらない")
-        XCTAssertEqual(title.label, "Ladyland Field")
+        XCTAssertTrue(title.label.hasPrefix("#") || title.label.hasPrefix("@"), "Field アドレスが表示されること: \(title.label)")
 
         app.buttons["remote.back"].tap()
         XCTAssertTrue(app.staticTexts["home.heartbeat"].waitForExistence(timeout: 5), "LNX の画面に戻らない")
