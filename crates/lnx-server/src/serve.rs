@@ -10,6 +10,7 @@ use unison::network::{MessageType, NetworkError, ProtocolServer};
 
 use crate::config::ServerConfig;
 use crate::console::{ConsoleHub, serve_console};
+use crate::field_hub::{FieldHub, serve_field};
 use crate::heartbeat::{self, Heartbeat};
 use crate::identity::{ServerIdentity, pairing_url};
 use crate::registry::Registry;
@@ -40,6 +41,17 @@ pub async fn build_with_console(
     console: Arc<ConsoleHub>,
     started: Instant,
 ) -> Result<ProtocolServer, NetworkError> {
+    build_with_console_and_field(cfg, registry, console, FieldHub::in_memory(), started).await
+}
+
+/// console hub と field hub の両方を外から渡す版
+pub async fn build_with_console_and_field(
+    cfg: ServerConfig,
+    registry: Registry,
+    console: Arc<ConsoleHub>,
+    field: Arc<FieldHub>,
+    started: Instant,
+) -> Result<ProtocolServer, NetworkError> {
     let server = ProtocolServer::with_identity(&cfg.name, VERSION, NAMESPACE);
     server.enable_discovery(LNX_KDL).await?;
 
@@ -62,6 +74,13 @@ pub async fn build_with_console(
         .register_channel("console", move |_ctx, stream| {
             let console = console.clone();
             async move { serve_console(console, Arc::new(UnisonChannel::new(stream))).await }
+        })
+        .await;
+
+    server
+        .register_channel("field", move |_ctx, stream| {
+            let field = field.clone();
+            async move { serve_field(field, Arc::new(UnisonChannel::new(stream))).await }
         })
         .await;
 

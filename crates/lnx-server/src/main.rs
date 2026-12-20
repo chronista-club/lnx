@@ -152,11 +152,20 @@ async fn main() -> Result<()> {
     // 本体: 保存した自己署名証明書で LAN に開く（spawn は bind を済ませてから返る）
     let name = cfg.name.clone();
     let console_hub = lnx_server::console::ConsoleHub::new(state_dir.join("surfaces"))?;
-    let registry = lnx_server::registry::Registry::new(cfg.servers.clone());
-    let server = serve::build_with_console(
+    let effective_servers = lnx_server::field_hub::effective_registry_servers(&cfg.servers);
+    let registry = lnx_server::registry::Registry::new(effective_servers);
+    let field_hub = lnx_server::field_hub::FieldHub::start(
+        lnx_server::field_hub::FieldHubConfig {
+            host_label: local_host_name().or_else(|| Some(name.clone())),
+            ..Default::default()
+        },
+        Arc::new(lnx_server::field_hub::LocalFieldDaemonController::new()),
+    );
+    let server = serve::build_with_console_and_field(
         cfg,
         registry,
         Arc::clone(&console_hub),
+        Arc::clone(&field_hub),
         std::time::Instant::now(),
     )
     .await?;
@@ -380,6 +389,7 @@ async fn main() -> Result<()> {
         }
     }
     let _ = gear_service.shutdown().await;
+    field_hub.shutdown().await;
     running.store(false, Ordering::Release);
     let _ = tokio::task::spawn_blocking(move || {
         let _ = worker.join();

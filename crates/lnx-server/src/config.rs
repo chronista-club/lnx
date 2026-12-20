@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// LNX が知っているサーバ 1 件（registry の 1 行。wire の形もこれ）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerEntry {
-    /// 一意な名前（例: ladyland.field）
+    /// 一意な名前（例: club.field）
     pub id: String,
     /// 人が読む名前
     pub name: String,

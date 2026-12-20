@@ -50,7 +50,7 @@ class MdnsAskNameTest < Minitest::Test
   def test_設定ファイルから名乗りを読む
     Dir.mktmpdir do |dir|
       path = File.join(dir, "lnx-server.toml")
-      File.write(path, "# lnx-server の設定\nname = \"lnx-mac\"\n\n[[servers]]\nname = \"Ladyland Field\"\n")
+      File.write(path, "# lnx-server の設定\nname = \"lnx-mac\"\n\n[[servers]]\nname = \"#studio\"\n")
       assert_equal "lnx-mac", Lnx::MdnsAsk.name_from_config(path), "[[servers]] の name ではなく一段目の name"
       assert_nil Lnx::MdnsAsk.name_from_config(File.join(dir, "none.toml"))
     end

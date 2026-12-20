@@ -117,4 +117,46 @@ protocol "lnx" version="0.1.0" {
             field "payload" type="json" required=#true
         }
     }
+
+    channel "field" from="client" lifetime="persistent" {
+        request "GetState" description="Fetch the current club-field Slave snapshot and local daemon status." {
+            returns "FieldStateReply" {
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "SwitchTarget" description="Switch the active 4-tier field target (#studio, @<host>.local#studio, @<owner>#<name>, @world#field)." {
+            field "target" type="string" required=#true
+            field "endpoint" type="string"
+            returns "FieldActionReply" {
+                field "ok" type="bool" required=#true
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "SetSlot" description="Commit a slot value to the joined club-field Origin via the unison::sync Slave." {
+            field "slot" type="string" required=#true
+            field "value" type="json" required=#true
+            returns "FieldActionReply" {
+                field "ok" type="bool" required=#true
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "ControlDaemon" description="Control or inspect the local club-field daemon (up, down, status)." {
+            field "action" type="string" required=#true
+            returns "FieldActionReply" {
+                field "ok" type="bool" required=#true
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        event "FieldEvent" {
+            field "kind" type="string" required=#true
+            field "snapshot" type="json" required=#true
+        }
+    }
 }

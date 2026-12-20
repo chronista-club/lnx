@@ -7,6 +7,7 @@
 pub mod advertise;
 pub mod config;
 pub mod console;
+pub mod field_hub;
 pub mod gear;
 pub mod heartbeat;
 pub mod identity;

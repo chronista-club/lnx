@@ -30,7 +30,7 @@ struct RootView: View {
             Backdrop()
             #if os(macOS)
             if case .connected = supervisor.state, let remote = supervisor.selection {
-                RemoteServerView(server: remote) { supervisor.selection = nil }
+                RemoteServerView(server: remote, target: supervisor.target) { supervisor.selection = nil }
             } else {
                 MacCockpitView(server: server, supervisor: supervisor, logs: logs, updater: updater)
             }
@@ -57,7 +57,7 @@ struct RootView: View {
             case .lnxHome:
                 LnxHomeView(supervisor: supervisor)
             case .remote(let server):
-                RemoteServerView(server: server) { supervisor.selection = nil }
+                RemoteServerView(server: server, target: supervisor.target) { supervisor.selection = nil }
             }
             #endif
         }

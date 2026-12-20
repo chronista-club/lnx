@@ -32,10 +32,10 @@ struct LnxProtocolCodingTests {
 
     @Test("RegistryChanged / ServerList の servers は RemoteServer の配列")
     func registry() throws {
-        let json = #"{"servers":[{"id":"ladyland.field","name":"Ladyland Field","kind":"field","host":"mako.local","port":7879}]}"#
+        let json = ##"{"servers":[{"id":"club.field","name":"#studio","kind":"field","host":"mako.local","port":7879}]}"##
         let changed = try JSONDecoder().decode(RegistryChanged.self, from: Data(json.utf8))
         let list = try JSONDecoder().decode(ServerList.self, from: Data(json.utf8))
-        let expected = RemoteServer(id: "ladyland.field", name: "Ladyland Field", kind: "field", host: "mako.local", port: 7879)
+        let expected = RemoteServer(id: "club.field", name: "#studio", kind: "field", host: "mako.local", port: 7879)
         #expect(changed.servers == [expected])
         #expect(list.servers == [expected])
         #expect(ListServers.method == "List")

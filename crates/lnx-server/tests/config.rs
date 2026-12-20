@@ -3,23 +3,23 @@ use lnx_server::config::{ServerConfig, ServerEntry};
 
 #[test]
 fn toml_から名前と既知サーバを読む() {
-    let toml = r#"
+    let toml = r##"
         name = "lnx-mac"
 
         [[servers]]
-        id = "ladyland.field"
-        name = "Ladyland Field"
+        id = "club.field"
+        name = "#studio"
         kind = "field"
         host = "mako-mac.local"
         port = 7879
-    "#;
+    "##;
     let cfg = ServerConfig::from_toml(toml).unwrap();
     assert_eq!(cfg.name, "lnx-mac");
     assert_eq!(
         cfg.servers,
         vec![ServerEntry {
-            id: "ladyland.field".into(),
-            name: "Ladyland Field".into(),
+            id: "club.field".into(),
+            name: "#studio".into(),
             kind: "field".into(),
             host: "mako-mac.local".into(),
             port: 7879,
