@@ -81,18 +81,6 @@ actor UnisonFieldBridge {
         }
     }
 
-    func switchTarget(target: String, endpoint: String? = nil) async throws -> FieldActionResponse {
-        guard let channel else { throw URLError(.notConnectedToInternet) }
-        do {
-            return try await withTimeout(seconds: 5) {
-                try await channel.request(SwitchFieldTargetRequest(target: target, endpoint: endpoint))
-            }
-        } catch {
-            await disconnect()
-            throw error
-        }
-    }
-
     func setSlot(slot: String, value: FieldJSONValue) async throws -> FieldActionResponse {
         guard let channel else { throw URLError(.notConnectedToInternet) }
         do {
@@ -260,28 +248,6 @@ final class FieldSessionModel {
     }
 
     // MARK: - SSOT Mutations (`Set`)
-
-    func switchTarget(_ rawTarget: String) async {
-        let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard FieldAddress.parse(trimmed) != nil else {
-            bannerError = "Invalid field address (use #<name> or @<owner>#<name>)"
-            return
-        }
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            let res = try await bridge.switchTarget(target: trimmed)
-            acceptSnapshot(res.snapshot)
-            if res.ok {
-                bannerError = nil
-                lastActionSummary = "Field → \(res.snapshot.target)"
-            } else {
-                bannerError = res.error
-            }
-        } catch {
-            bannerError = error.localizedDescription
-        }
-    }
 
     func toggleStemMute(_ stem: FieldSoundStem) async {
         let cur = ssot.stem(stem)

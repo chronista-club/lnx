@@ -38,11 +38,10 @@ struct FieldCockpitTests {
     func decodeSnapshotAndProjectSSOT() throws {
         let json = """
         {
-          "target": "#studio",
+          "target": "#hq",
           "scope": "loopback",
           "hub_publishable": false,
           "endpoint": "[::1]:7879",
-          "lan_invite_address": "@mito-mba.local#studio",
           "connected": true,
           "place": "local",
           "life": 1797712952796,
@@ -62,6 +61,7 @@ struct FieldCockpitTests {
         }
         """
         let snap = try JSONDecoder().decode(FieldViewSnapshot.self, from: Data(json.utf8))
+        #expect(snap.target == "#hq")
         let ssot = FieldSSOTProjection.extract(from: snap.slots)
 
         #expect(ssot.stem(.guitar).level == 0.45)

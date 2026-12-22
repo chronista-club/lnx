@@ -208,7 +208,6 @@ struct FieldViewSnapshot: Codable, Sendable, Equatable {
     var scope: FieldScope
     var hubPublishable: Bool
     var endpoint: String
-    var lanInviteAddress: String
     var connected: Bool
     var place: String?
     var life: UInt64?
@@ -220,20 +219,18 @@ struct FieldViewSnapshot: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case target, scope, endpoint, connected, place, life, slots
         case hubPublishable = "hub_publishable"
-        case lanInviteAddress = "lan_invite_address"
         case daemonInstalled = "daemon_installed"
         case daemonRunning = "daemon_running"
         case lastError = "last_error"
     }
 
-    static func empty(target: String = "#studio") -> FieldViewSnapshot {
-        let addr = FieldAddress.parse(target) ?? .defaultStudio
+    static func empty(target: String = "#hq") -> FieldViewSnapshot {
+        let addr = FieldAddress.parse(target) ?? FieldAddress(owner: "", name: "hq")
         return FieldViewSnapshot(
             target: addr.canonical,
             scope: addr.scope,
             hubPublishable: addr.isHubPublishable,
             endpoint: "[::1]:7879",
-            lanInviteAddress: "@mac.local#\(addr.name)",
             connected: false,
             place: nil,
             life: nil,
@@ -608,13 +605,6 @@ struct GetFieldStateRequest: UnisonRequest {
 
 struct GetFieldStateResponse: Codable, Sendable, Equatable {
     var snapshot: FieldViewSnapshot
-}
-
-struct SwitchFieldTargetRequest: UnisonRequest {
-    static let method = "SwitchTarget"
-    typealias Response = FieldActionResponse
-    var target: String
-    var endpoint: String?
 }
 
 struct SetFieldSlotRequest: UnisonRequest {
