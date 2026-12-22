@@ -10,7 +10,6 @@ struct FieldCockpitView: View {
     let onBack: () -> Void
 
     @State private var session = FieldSessionModel()
-    @State private var targetInput = ""
     @State private var customSlotName = ""
     @State private var customSlotValue = ""
     @State private var showingRawSlots = false
@@ -22,7 +21,6 @@ struct FieldCockpitView: View {
             topNavigationBar
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
-                    addressAndScopeBar
                     if let err = session.bannerError {
                         errorBanner(err)
                     }
@@ -38,11 +36,7 @@ struct FieldCockpitView: View {
         }
         .background(Color(red: 0.07, green: 0.065, blue: 0.045))
         .task(id: server.id) {
-            targetInput = session.snapshot.target
             session.start(target: target, initialFieldName: server.name)
-        }
-        .onChange(of: session.snapshot.target) { _, newTarget in
-            targetInput = newTarget
         }
         .onDisappear {
             session.stop()
@@ -137,83 +131,6 @@ struct FieldCockpitView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.white.opacity(0.07), in: Capsule())
-    }
-
-    // MARK: - 4-Tier Address Switcher
-
-    private var addressAndScopeBar: some View {
-        let snap = session.snapshot
-        return VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    presetChip("#studio", tag: "Loopback")
-                    presetChip(snap.lanInviteAddress, tag: "Studio LAN")
-                    presetChip("@world#field", tag: "Hub Public")
-                }
-            }
-
-            HStack(spacing: 8) {
-                TextField("#studio / @mito-mba.local#studio / @mako#studio / @world#field", text: $targetInput)
-                    .textFieldStyle(.plain)
-                    .font(.caption.monospaced())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
-                    .foregroundStyle(.white)
-                    .autocorrectionDisabled()
-                    #if !os(macOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-
-                Button(L10n.tr(lang, en: "Switch", ja: "切替", de: "Wechseln")) {
-                    Task { await session.switchTarget(targetInput) }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .controlSize(.small)
-                .disabled(session.isBusy || targetInput.trimmingCharacters(in: .whitespaces).isEmpty)
-
-                Spacer(minLength: 0)
-
-                Text(
-                    snap.hubPublishable
-                        ? L10n.tr(lang, en: "Hub Relay Eligible", ja: "Hub 公開可能名義", de: "Hub-fähig")
-                        : L10n.tr(lang, en: "Local Only (No Hub Leak)", ja: "ローカル保護（Hub 非公開）", de: "Nur lokal")
-                )
-                .font(.caption2)
-                .foregroundStyle(snap.hubPublishable ? .cyan : .green.opacity(0.85))
-            }
-        }
-        .padding(12)
-        .background(panelSurface)
-    }
-
-    private func presetChip(_ address: String, tag: String) -> some View {
-        let selected = session.snapshot.target == address
-        return Button {
-            targetInput = address
-            Task { await session.switchTarget(address) }
-        } label: {
-            HStack(spacing: 5) {
-                Text(address)
-                    .font(.caption.monospaced().weight(.semibold))
-                Text("· \(tag)")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                selected ? Color.green.opacity(0.24) : Color.white.opacity(0.05),
-                in: RoundedRectangle(cornerRadius: 7)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(selected ? Color.green.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .foregroundStyle(.white)
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Orthogonal Node Flow Stage (Sound 4 Stems + Vision 2 Nodes ──▶ club-field SSOT)
@@ -540,10 +457,14 @@ struct FieldCockpitView: View {
                     .foregroundStyle(.green.opacity(0.9))
                     .lineLimit(1)
             } else {
-                Text("LAN Invite: \(snap.lanInviteAddress)")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.42))
-                    .lineLimit(1)
+                Text(
+                    snap.hubPublishable
+                        ? L10n.tr(lang, en: "Discovery & Audience: Chronista Hub", ja: "ロビー・招待: Chronista Hub", de: "Lobby & Einladung: Chronista Hub")
+                        : L10n.tr(lang, en: "Local Origin: club-field (auto-discovered)", ja: "ローカル正本: club-field 自動追従", de: "Lokaler Ursprung: club-field")
+                )
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.42))
+                .lineLimit(1)
             }
         }
         .padding(12)

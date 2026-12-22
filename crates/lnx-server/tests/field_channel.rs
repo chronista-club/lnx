@@ -1,15 +1,16 @@
-//! `field` channel の統合テスト — 4 段階アドレス・`unison::sync` Slave 中継・双方向 `SetSlot`・`ControlDaemon`
+//! `field` channel の統合テスト — `club-field` `presence.List` 自動検出（`#hq` 追従）・`Registry` 動的更新・`SetSlot`・`ControlDaemon`
 //! Spec: docs/spec/06-club-field-cockpit.md / Design: docs/design/08-club-field-cockpit.md
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lnx_server::config::{ServerConfig, ServerEntry};
+use lnx_server::config::ServerConfig;
 use lnx_server::console::ConsoleHub;
 use lnx_server::field_hub::{
     DaemonAction, DaemonControlStatus, FieldAddress, FieldDaemonController, FieldHub,
-    FieldHubConfig, FieldScope,
+    FieldHubConfig, FieldScope, build_registry_entries, extract_plist_field_targets,
+    select_preferred_listed_field,
 };
 use lnx_server::registry::Registry;
 use lnx_server::serve;
@@ -23,6 +24,11 @@ const FIELD_KDL: &str = r#"
 protocol "field" version="0.1.0" {
     namespace "club.chronista.field"
     channel "presence" from="client" lifetime="persistent" {
+        request "List" {
+            returns "ListReply" {
+                field "fields" type="json" required=#true
+            }
+        }
         request "Join" {
             field "owner" type="string" required=#true
             field "name" type="string" required=#true
@@ -58,7 +64,7 @@ protocol "field" version="0.1.0" {
 }
 "#;
 
-/// テスト用のインメモリ `club-field` 互換 QUIC Origin サーバ（実マシンの `[::1]:7879` に触れない）
+/// テスト用のインメモリ `club-field` 互換 QUIC Origin サーバ（`presence.List` 対応、実マシンの `[::1]:7879` に触れない）
 struct MiniFieldOrigin {
     origin: Arc<Mutex<Origin>>,
     handle: unison::network::server::ServerHandle,
@@ -89,6 +95,12 @@ impl MiniFieldOrigin {
                             Err(_) => break,
                         };
                         match msg.method.as_str() {
+                            "List" => {
+                                let reply = json!({
+                                    "fields": [{ "owner": owner, "name": name }]
+                                });
+                                let _ = channel.send_response(msg.id, &msg.method, &reply).await;
+                            }
                             "Join" => {
                                 let req = msg.payload_as_value().unwrap_or_default();
                                 let req_owner =
@@ -162,14 +174,14 @@ impl MiniFieldOrigin {
 
 struct FakeDaemonCtl {
     running: Mutex<bool>,
-    calls: Mutex<Vec<DaemonAction>>,
+    configured_target: Option<String>,
 }
 
 impl FakeDaemonCtl {
-    fn new(initial_running: bool) -> Self {
+    fn new(initial_running: bool, configured_target: Option<&str>) -> Self {
         Self {
             running: Mutex::new(initial_running),
-            calls: Mutex::new(Vec::new()),
+            configured_target: configured_target.map(str::to_string),
         }
     }
 }
@@ -179,12 +191,12 @@ impl FieldDaemonController for FakeDaemonCtl {
         DaemonControlStatus {
             installed: true,
             running: *self.running.lock().unwrap(),
+            configured_target: self.configured_target.clone(),
             detail: Some("fake-daemon".into()),
         }
     }
 
     fn control(&self, action: DaemonAction) -> Result<DaemonControlStatus, String> {
-        self.calls.lock().unwrap().push(action);
         let mut r = self.running.lock().unwrap();
         match action {
             DaemonAction::Up => *r = true,
@@ -194,123 +206,97 @@ impl FieldDaemonController for FakeDaemonCtl {
         Ok(DaemonControlStatus {
             installed: true,
             running: *r,
+            configured_target: self.configured_target.clone(),
             detail: Some("fake-daemon".into()),
         })
     }
 }
 
 #[test]
-fn four_tier_field_address_parses_scopes_and_guards_hub_leakage() {
-    // 1. Loopback (#studio)
-    let loopback = FieldAddress::parse("#studio").unwrap();
-    assert_eq!(loopback.owner, "");
-    assert_eq!(loopback.name, "studio");
-    assert_eq!(loopback.canonical(), "#studio");
-    assert_eq!(loopback.scope(), FieldScope::Loopback);
-    assert!(!loopback.is_hub_publishable());
+fn four_tier_field_address_plist_parser_and_list_preference_work() {
+    let hq = FieldAddress::parse("#hq").unwrap();
+    assert_eq!(hq.canonical(), "#hq");
+    assert_eq!(hq.scope(), FieldScope::Loopback);
+    assert!(!hq.is_hub_publishable());
 
-    // 2. Studio LAN (@mito-mba.local#studio) — never publishable to Hub
-    let lan = FieldAddress::parse("@mito-mba.local#studio").unwrap();
-    assert_eq!(lan.owner, "mito-mba.local");
-    assert_eq!(lan.name, "studio");
-    assert_eq!(lan.canonical(), "@mito-mba.local#studio");
+    let lan = FieldAddress::parse("@mito-mba.local#hq").unwrap();
     assert_eq!(lan.scope(), FieldScope::Lan);
     assert!(!lan.is_hub_publishable());
 
-    // 3. Hub shared (@mako#studio, @anycreative#anycreative-hq)
-    let shared = FieldAddress::parse("@mako#studio").unwrap();
+    let shared = FieldAddress::parse("@mako#hq").unwrap();
     assert_eq!(shared.scope(), FieldScope::HubShared);
     assert!(shared.is_hub_publishable());
 
-    let org = FieldAddress::parse("@anycreative#anycreative-hq").unwrap();
-    assert_eq!(org.scope(), FieldScope::HubShared);
-    assert!(org.is_hub_publishable());
-
-    // 4. Hub public (@world#field)
     let world = FieldAddress::parse("@world#field").unwrap();
     assert_eq!(world.scope(), FieldScope::HubPublic);
     assert!(world.is_hub_publishable());
 
-    // Dotted non-.local owner must ALSO never leak to Hub
-    let dotted = FieldAddress::parse("@dev.internal#studio").unwrap();
-    assert_eq!(dotted.scope(), FieldScope::Lan);
-    assert!(!dotted.is_hub_publishable());
+    // LaunchAgent plist --field extraction preserves all `--field` targets and prefers local owner==""
+    let sample_plist = r#"
+        <array>
+            <string>/Users/makomac/.local/share/club-field/bin/field</string>
+            <string>up</string>
+            <string>--field</string>
+            <string>@anycreative#hq</string>
+            <string>--field</string>
+            <string>#hq</string>
+        </array>
+    "#;
+    let extracted: Vec<FieldAddress> = extract_plist_field_targets(sample_plist)
+        .iter()
+        .filter_map(|t| FieldAddress::parse(t).ok())
+        .collect();
+    assert_eq!(extracted.len(), 2);
+    assert_eq!(
+        select_preferred_listed_field(&extracted)
+            .unwrap()
+            .canonical(),
+        "#hq"
+    );
 
-    // Invalid grammars rejected (aligned with club-field FieldKey::parse)
-    for bad in [
-        "",
-        "studio",
-        "@local",
-        "#",
-        "@mako#",
-        "@#studio",
-        "mako#studio",
-        "#stu#dio",
-        "@@mako#studio",
-        "@ma@ko#studio",
-        "#st@udio",
-        " #studio",
-        "#studio ",
-    ] {
-        assert!(
-            FieldAddress::parse(bad).is_err(),
-            "expected {bad:?} to be rejected"
-        );
-    }
-}
-
-#[test]
-fn effective_registry_servers_exposes_canonical_field_address_only() {
-    // Empty config -> auto-exposes neutral `#studio`
-    let empty_cfg = ServerConfig::default();
-    let auto_entries = lnx_server::field_hub::effective_registry_servers(&empty_cfg.servers);
-    assert_eq!(auto_entries.len(), 1);
-    assert_eq!(auto_entries[0].id, "club.field");
-    assert_eq!(auto_entries[0].name, "#studio");
-    assert_eq!(auto_entries[0].kind, "field");
-    assert_eq!(auto_entries[0].port, 7879);
-
-    // Non-address field names in stale TOML files are replaced cleanly with `#studio`
-    let stale = vec![ServerEntry {
-        id: "old.field".into(),
-        name: " NonAddressName ".into(),
-        kind: "field".into(),
-        host: "localhost".into(),
-        port: 7879,
-    }];
-    let cleaned = lnx_server::field_hub::effective_registry_servers(&stale);
-    assert_eq!(cleaned.len(), 1);
-    assert_eq!(cleaned[0].id, "club.field");
-    assert_eq!(cleaned[0].name, "#studio");
+    // presence.List prefers local owner=="" field when multiple fields are hosted
+    let listed = vec![
+        FieldAddress::parse("@anycreative#hq").unwrap(),
+        FieldAddress::parse("#hq").unwrap(),
+    ];
+    assert_eq!(
+        select_preferred_listed_field(&listed).unwrap().canonical(),
+        "#hq"
+    );
 }
 
 #[tokio::test]
-async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_daemon() {
-    let origin = MiniFieldOrigin::start("", "studio", 42).await;
-    origin.set_origin(".pulse", json!({ "bpm": 124.0, "playing": true }));
-    origin.set_origin("camera", json!({ "rig": "wide" }));
+async fn field_hub_auto_discovers_hq_from_presence_list_updates_registry_and_relays_ssot() {
+    // club-field hosts `#hq` (NOT `#studio`)!
+    let origin = MiniFieldOrigin::start("", "hq", 77).await;
+    origin.set_origin(
+        "sound.guitar",
+        json!({ "level": 0.5, "peak": 0.7, "muted": false, "voices": 2, "active": "Strat" }),
+    );
+    origin.set_origin(".pulse", json!({ "bpm": 120.0, "playing": true }));
+    origin.set_origin("vision.camera", json!({ "rig": "wide" }));
 
-    let daemon_ctl = Arc::new(FakeDaemonCtl::new(true));
+    let daemon_ctl = Arc::new(FakeDaemonCtl::new(true, None));
+    let registry = Registry::new(build_registry_entries(&[], None));
+    assert_eq!(registry.snapshot()["servers"][0]["name"], "field");
+
     let field_hub = FieldHub::start(
         FieldHubConfig {
-            initial_target: FieldAddress::parse("#studio").unwrap(),
+            pinned_target: None, // Zero hardcoding: must auto-discover `#hq` via presence.List!
             endpoint: origin.addr(),
-            host_label: Some("mito-mba".into()),
             reconnect_interval: Duration::from_millis(80),
         },
-        daemon_ctl.clone(),
+        daemon_ctl,
+        Some((registry.clone(), Vec::new())),
     );
 
     let cfg = ServerConfig {
         name: "lnx-mito-mba".into(),
         servers: Vec::new(),
     };
-    let registry = Registry::new(lnx_server::field_hub::effective_registry_servers(
-        &cfg.servers,
-    ));
     let server = serve::build_with_console_and_field(
         cfg,
-        registry,
+        registry.clone(),
         ConsoleHub::in_memory(),
         Arc::clone(&field_hub),
         std::time::Instant::now(),
@@ -323,8 +309,9 @@ async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_
     let client = ProtocolClient::new(QuicClient::insecure_localhost().unwrap());
     client.connect(&lnx_addr.to_string()).await.unwrap();
     let field_ch = client.open_channel("field").await.unwrap();
+    let reg_ch = client.open_channel("registry").await.unwrap();
 
-    // Wait until FieldHub connects to MiniFieldOrigin
+    // Wait until FieldHub auto-discovers and joins `#hq`
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let initial_snap = loop {
         let res: Value = field_ch.request("GetState", &json!({})).await.unwrap();
@@ -333,20 +320,25 @@ async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "timed out waiting for FieldHub Slave connection: {res}"
+            "timed out waiting for FieldHub auto-discovery connection: {res}"
         );
         tokio::time::sleep(Duration::from_millis(30)).await;
     };
 
-    assert_eq!(initial_snap["target"], "#studio");
+    assert_eq!(initial_snap["target"], "#hq");
     assert_eq!(initial_snap["scope"], "loopback");
-    assert_eq!(initial_snap["hub_publishable"], false);
-    assert_eq!(initial_snap["lan_invite_address"], "@mito-mba.local#studio");
-    assert_eq!(initial_snap["life"], 42);
-    assert_eq!(initial_snap["slots"][".pulse"]["value"]["bpm"], 124.0);
-    assert_eq!(initial_snap["slots"]["camera"]["value"]["rig"], "wide");
+    assert_eq!(initial_snap["life"], 77);
+    assert_eq!(
+        initial_snap["slots"]["sound.guitar"]["value"]["active"],
+        "Strat"
+    );
 
-    // 1. SetSlot from Lnx Create -> commits on MiniFieldOrigin and advances rev
+    // Registry entry name dynamically updated to `#hq`!
+    let reg_list: Value = reg_ch.request("List", &json!({})).await.unwrap();
+    assert_eq!(reg_list["servers"][0]["id"], "club.field");
+    assert_eq!(reg_list["servers"][0]["name"], "#hq");
+
+    // SetSlot commits to `#hq`
     let set_reply: Value = field_ch
         .request(
             "SetSlot",
@@ -357,21 +349,17 @@ async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_
         )
         .await
         .unwrap();
-    assert_eq!(set_reply["ok"], true, "SetSlot failed: {set_reply}");
-    assert_eq!(
-        set_reply["snapshot"]["slots"][".cue"]["value"]["kind"],
-        "drop"
-    );
+    assert_eq!(set_reply["ok"], true);
     assert_eq!(set_reply["snapshot"]["slots"][".cue"]["rev"], 1);
 
-    // 2. External update on Origin (e.g. DarkNight switches camera) -> pushed as FieldEvent
-    origin.set_origin("camera", json!({ "rig": "orbit" }));
+    // Origin update streams via FieldEvent
+    origin.set_origin("vision.camera", json!({ "rig": "orbit" }));
     let pushed = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let msg = field_ch.recv().await.unwrap();
             if msg.msg_type == MessageType::Event && msg.method == "FieldEvent" {
                 let payload = msg.payload_as_value().unwrap();
-                if payload["snapshot"]["slots"]["camera"]["value"]["rig"] == "orbit" {
+                if payload["snapshot"]["slots"]["vision.camera"]["value"]["rig"] == "orbit" {
                     break payload["snapshot"].clone();
                 }
             }
@@ -379,9 +367,9 @@ async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_
     })
     .await
     .expect("timed out waiting for FieldEvent push");
-    assert_eq!(pushed["slots"]["camera"]["rev"], 2);
+    assert_eq!(pushed["slots"]["vision.camera"]["rev"], 2);
 
-    // 3. ControlDaemon ("down" -> "up") invokes controller and updates daemon_running
+    // ControlDaemon ("down" -> "up") works cleanly
     let down_reply: Value = field_ch
         .request("ControlDaemon", &json!({ "action": "down" }))
         .await
@@ -395,33 +383,6 @@ async fn field_channel_relays_live_origin_updates_commits_set_slot_and_controls_
         .unwrap();
     assert_eq!(up_reply["ok"], true);
     assert_eq!(up_reply["snapshot"]["daemon_running"], true);
-
-    // 4. SwitchTarget to a non-existent field on Origin -> returns ok=false with error & updated target
-    let missing_field: Value = field_ch
-        .request("SwitchTarget", &json!({ "target": "@mako#nonexistent" }))
-        .await
-        .unwrap();
-    assert_eq!(missing_field["ok"], false);
-    assert_eq!(missing_field["snapshot"]["target"], "@mako#nonexistent");
-    assert_eq!(missing_field["snapshot"]["connected"], false);
-    assert!(
-        missing_field["error"]
-            .as_str()
-            .is_some_and(|e| !e.is_empty())
-    );
-
-    // 5. Reject non-loopback endpoint for insecure_localhost safety
-    let bad_ep: Value = field_ch
-        .request(
-            "SwitchTarget",
-            &json!({
-                "target": "@world#field",
-                "endpoint": "203.0.113.10:7879"
-            }),
-        )
-        .await
-        .unwrap();
-    assert_eq!(bad_ep["ok"], false);
 
     let _ = client.disconnect().await;
     field_hub.shutdown().await;

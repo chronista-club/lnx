@@ -152,14 +152,28 @@ async fn main() -> Result<()> {
     // 本体: 保存した自己署名証明書で LAN に開く（spawn は bind を済ませてから返る）
     let name = cfg.name.clone();
     let console_hub = lnx_server::console::ConsoleHub::new(state_dir.join("surfaces"))?;
-    let effective_servers = lnx_server::field_hub::effective_registry_servers(&cfg.servers);
-    let registry = lnx_server::registry::Registry::new(effective_servers);
+    let pinned_field = lnx_server::field_hub::configured_field_override(&cfg.servers);
+    let non_field_servers: Vec<_> = cfg
+        .servers
+        .iter()
+        .filter(|e| e.kind != "field")
+        .cloned()
+        .collect();
+    let registry =
+        lnx_server::registry::Registry::new(lnx_server::field_hub::build_registry_entries(
+            &non_field_servers,
+            pinned_field
+                .as_ref()
+                .map(lnx_server::field_hub::FieldAddress::canonical)
+                .as_deref(),
+        ));
     let field_hub = lnx_server::field_hub::FieldHub::start(
         lnx_server::field_hub::FieldHubConfig {
-            host_label: local_host_name().or_else(|| Some(name.clone())),
+            pinned_target: pinned_field,
             ..Default::default()
         },
         Arc::new(lnx_server::field_hub::LocalFieldDaemonController::new()),
+        Some((registry.clone(), non_field_servers)),
     );
     let server = serve::build_with_console_and_field(
         cfg,

@@ -1,11 +1,6 @@
 # lnx-server の設定（例）。--config で渡す
 name = "lnx-mac"
 
-# LNX が知っているサーバ。iPad / iPhone の一覧に出て、選ぶと画面が切り替わる
-# （未記入でも既定の手元 Field `#studio` は自動で露出される）
-[[servers]]
-id = "club.field"
-name = "#studio"
-kind = "field"
-host = "localhost"
-port = 7879
+# LNX が知っている外部サーバ（任意）。
+# ローカルの club-field（[::1]:7879 で開いている #hq や #studio 等）は
+# club-field 自身の正本から presence.List で自動検出されるため記入不要。

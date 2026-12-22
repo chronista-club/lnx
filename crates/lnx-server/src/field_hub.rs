@@ -1,6 +1,6 @@
-//! `FieldHub` — `club-field` (`[::1]:7879`) への 4 段階アドレス管理・`unison::sync` Slave 中継・常駐制御
+//! `FieldHub` — `club-field` (`[::1]:7879`) の `presence.List` 自動検出・`unison::sync` Slave 中継・常駐制御
 //! Spec: docs/spec/06-club-field-cockpit.md / Design: docs/design/08-club-field-cockpit.md
-//! Action: mem_1CiBoJfWAz2HpqqSsT4zsL
+//! Action: mem_1CiGQ2N7oEWaxU7eZrnL54 (derived from mem_1CiBoJfWAz2HpqqSsT4zsL)
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -24,13 +24,16 @@ use unison::sync::{
 };
 
 use crate::config::ServerEntry;
+use crate::registry::Registry;
 
-pub const DEFAULT_FIELD_TARGET: &str = "#studio";
+pub const DEFAULT_FIELD_PLACEHOLDER: &str = "field";
+pub const DEFAULT_FIELD_FALLBACK_TARGET: &str = "#studio";
 pub const DEFAULT_FIELD_ENDPOINT: &str = "[::1]:7879";
 pub const DEFAULT_FIELD_PORT: u16 = 7879;
 
 const FIELD_PRESENCE_CHANNEL: &str = "presence";
 const FIELD_FEED_CHANNEL: &str = "feed";
+const FIELD_LIST_METHOD: &str = "List";
 
 // ───────────────────────── 4-Tier Field Address ─────────────────────────
 
@@ -76,7 +79,7 @@ pub struct FieldAddress {
 }
 
 impl FieldAddress {
-    pub fn default_studio() -> Self {
+    pub fn fallback_studio() -> Self {
         Self {
             owner: String::new(),
             name: "studio".into(),
@@ -117,6 +120,24 @@ impl FieldAddress {
         })
     }
 
+    pub fn check(&self) -> Result<(), FieldAddressError> {
+        for part in [&self.owner, &self.name] {
+            if part.chars().any(char::is_whitespace) {
+                return Err(FieldAddressError::Whitespace);
+            }
+            if part.contains('#') {
+                return Err(FieldAddressError::ExtraHash);
+            }
+            if part.contains('@') {
+                return Err(FieldAddressError::ExtraAt);
+            }
+        }
+        if self.name.is_empty() {
+            return Err(FieldAddressError::EmptyName);
+        }
+        Ok(())
+    }
+
     pub fn canonical(&self) -> String {
         if self.owner.is_empty() {
             format!("#{}", self.name)
@@ -125,7 +146,6 @@ impl FieldAddress {
         }
     }
 
-    /// Chronista Hub の `handle-pattern` (`^[a-z0-9][a-z0-9-]{0,30}$`) に合致するか
     fn matches_hub_handle(owner: &str) -> bool {
         let len = owner.len();
         if !(1..=31).contains(&len) {
@@ -158,15 +178,6 @@ impl FieldAddress {
     pub fn is_hub_publishable(&self) -> bool {
         matches!(self.scope(), FieldScope::HubShared | FieldScope::HubPublic)
     }
-
-    /// スタジオ LAN 招待用の `@<host>.local#<name>` 候補アドレスを導出する
-    pub fn lan_invite_address(&self, host_label: Option<&str>) -> String {
-        if self.scope() == FieldScope::Lan && self.owner.to_ascii_lowercase().ends_with(".local") {
-            return self.canonical();
-        }
-        let slug = sanitize_host_slug(host_label).unwrap_or_else(|| "mac".into());
-        format!("@{slug}.local#{}", self.name)
-    }
 }
 
 impl fmt::Display for FieldAddress {
@@ -183,43 +194,36 @@ impl FromStr for FieldAddress {
     }
 }
 
-fn sanitize_host_slug(host: Option<&str>) -> Option<String> {
-    let raw = host?.trim();
-    let first = raw.split('.').next().unwrap_or("");
-    let stripped = first.strip_prefix("lnx-").unwrap_or(first);
-    let mut slug = String::new();
-    for c in stripped.chars().map(|c| c.to_ascii_lowercase()) {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c);
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
+/// `lnx-server.toml` の非 Field 外部サーバ設定に、ローカル `club.field` エントリを先頭合成する。
+/// `discovered_field_name` が `Some("#hq")` のように判明した時点で `Registry` の表示名も `#hq` に更新する。
+pub fn build_registry_entries(
+    configured_non_field: &[ServerEntry],
+    discovered_field_name: Option<&str>,
+) -> Vec<ServerEntry> {
+    let mut out = Vec::with_capacity(configured_non_field.len() + 1);
+    out.push(ServerEntry {
+        id: "club.field".into(),
+        name: discovered_field_name
+            .unwrap_or(DEFAULT_FIELD_PLACEHOLDER)
+            .to_string(),
+        kind: "field".into(),
+        host: "localhost".into(),
+        port: DEFAULT_FIELD_PORT,
+    });
+    for entry in configured_non_field {
+        if entry.kind != "field" {
+            out.push(entry.clone());
         }
     }
-    let trimmed = slug.trim_matches('-').to_string();
-    (!trimmed.is_empty()).then_some(trimmed)
+    out
 }
 
-/// `lnx-server.toml` の `servers` から旧設定を除外し、中立な `club.field` (`#studio`) を露出する（REQ-FIELD-002）
-pub fn effective_registry_servers(configured: &[ServerEntry]) -> Vec<ServerEntry> {
-    let mut out: Vec<ServerEntry> = configured
+/// `lnx-server.toml` に明示された `kind = "field"` ターゲットがあれば読む（無ければ `None` ＝ `club-field` 自動検出）
+pub fn configured_field_override(configured: &[ServerEntry]) -> Option<FieldAddress> {
+    configured
         .iter()
-        .filter(|entry| entry.kind != "field")
-        .cloned()
-        .collect();
-
-    let field_entry = configured
-        .iter()
-        .find(|entry| entry.kind == "field" && FieldAddress::parse(&entry.name).is_ok())
-        .cloned()
-        .unwrap_or_else(|| ServerEntry {
-            id: "club.field".into(),
-            name: DEFAULT_FIELD_TARGET.into(),
-            kind: "field".into(),
-            host: "localhost".into(),
-            port: DEFAULT_FIELD_PORT,
-        });
-    out.insert(0, field_entry);
-    out
+        .find(|entry| entry.kind == "field")
+        .and_then(|entry| FieldAddress::parse(&entry.name).ok())
 }
 
 // ───────────────────────── Daemon Control Abstraction ─────────────────────────
@@ -246,6 +250,9 @@ impl DaemonAction {
 pub struct DaemonControlStatus {
     pub installed: bool,
     pub running: bool,
+    /// `club.chronista.field.plist` や `field ps` から読み取れたホスト中の Field 名（例: `#hq`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configured_target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
@@ -255,9 +262,10 @@ pub trait FieldDaemonController: Send + Sync + 'static {
     fn control(&self, action: DaemonAction) -> Result<DaemonControlStatus, String>;
 }
 
-/// 実環境の `~/.local/share/club-field/bin/field` を呼ぶ実装（App Sandbox コンテナ HOME も考慮）
+/// 実環境の `~/.local/share/club-field/bin/field` と `~/Library/LaunchAgents/club.chronista.field.plist` を参照する実装
 pub struct LocalFieldDaemonController {
     bin_path: PathBuf,
+    plist_path: PathBuf,
 }
 
 impl Default for LocalFieldDaemonController {
@@ -274,34 +282,89 @@ impl LocalFieldDaemonController {
             .unwrap_or_else(|| PathBuf::from("/"));
         Self {
             bin_path: home.join(".local/share/club-field/bin/field"),
+            plist_path: home.join("Library/LaunchAgents/club.chronista.field.plist"),
         }
     }
 
+    /// `club.chronista.field.plist` の `ProgramArguments` に記録された `--field <TARGET>` を読み取る。
+    /// これにより `up -d` 再起動時もユーザーが `club-field` で設定した `#hq` 等の名前をそのまま引き継ぐ。
+    fn read_plist_field_args(&self) -> Vec<String> {
+        let Ok(xml) = std::fs::read_to_string(&self.plist_path) else {
+            return Vec::new();
+        };
+        extract_plist_field_targets(&xml)
+    }
+
     fn run_ps(&self) -> DaemonControlStatus {
+        let plist_targets: Vec<FieldAddress> = self
+            .read_plist_field_args()
+            .iter()
+            .filter_map(|t| FieldAddress::parse(t).ok())
+            .collect();
+        let configured_target =
+            select_preferred_listed_field(&plist_targets).map(|f| f.canonical());
         if !self.bin_path.is_file() {
             return DaemonControlStatus {
                 installed: false,
                 running: false,
+                configured_target,
                 detail: None,
             };
         }
-        match Command::new(&self.bin_path).arg("ps").output() {
+        let mut cmd = Command::new(&self.bin_path);
+        cmd.arg("ps");
+        // `field ps` takes at most 1 `--field <TARGET>` argument (clap Option<FieldKey>)
+        if let Some(ref single) = configured_target {
+            cmd.args(["--field", single]);
+        }
+        match cmd.output() {
             Ok(out) => {
                 let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                let running = text.contains("field: running") || text.contains("launchd: running");
+                let running = out.status.success()
+                    && (text.contains("field: running") || text.contains("launchd: running"));
                 DaemonControlStatus {
                     installed: true,
                     running,
+                    configured_target,
                     detail: (!text.is_empty()).then_some(text),
                 }
             }
             Err(err) => DaemonControlStatus {
                 installed: true,
                 running: false,
+                configured_target,
                 detail: Some(err.to_string()),
             },
         }
     }
+}
+
+/// LaunchAgent plist XML から `<string>--field</string><string>#hq</string>` のターゲット群を抽出する純粋ヘルパ
+pub fn extract_plist_field_targets(xml: &str) -> Vec<String> {
+    let mut strings = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<string>") {
+        let after = &rest[start + "<string>".len()..];
+        let Some(end) = after.find("</string>") else {
+            break;
+        };
+        strings.push(after[..end].trim().to_string());
+        rest = &after[end + "</string>".len()..];
+    }
+    let mut targets = Vec::new();
+    let mut i = 0;
+    while i < strings.len() {
+        if strings[i] == "--field"
+            && let Some(val) = strings.get(i + 1)
+            && FieldAddress::parse(val).is_ok()
+        {
+            targets.push(val.clone());
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    targets
 }
 
 impl FieldDaemonController for LocalFieldDaemonController {
@@ -319,13 +382,23 @@ impl FieldDaemonController for LocalFieldDaemonController {
                 self.bin_path.display()
             ));
         }
-        let args: &[&str] = match action {
-            DaemonAction::Up => &["up", "-d"],
-            DaemonAction::Down => &["down"],
-            DaemonAction::Status => &["ps"],
-        };
-        let out = Command::new(&self.bin_path)
-            .args(args)
+        let plist_targets = self.read_plist_field_args();
+        let mut cmd = Command::new(&self.bin_path);
+        match action {
+            DaemonAction::Up => {
+                cmd.args(["up", "-d"]);
+                for t in &plist_targets {
+                    cmd.args(["--field", t]);
+                }
+            }
+            DaemonAction::Down => {
+                cmd.arg("down");
+            }
+            DaemonAction::Status => {
+                cmd.arg("ps");
+            }
+        }
+        let out = cmd
             .output()
             .map_err(|e| format!("failed to run club-field: {e}"))?;
         if !out.status.success() {
@@ -355,7 +428,7 @@ impl FieldDaemonController for NoopFieldDaemonController {
     }
 }
 
-// ───────────────────────── Wire Snapshot & Upstream Slave ─────────────────────────
+// ───────────────────────── Wire Snapshot & Auto-Discovery Slave ─────────────────────────
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FieldSlotView {
@@ -369,7 +442,6 @@ pub struct FieldViewSnapshot {
     pub scope: FieldScope,
     pub hub_publishable: bool,
     pub endpoint: String,
-    pub lan_invite_address: String,
     pub connected: bool,
     pub place: Option<String>,
     pub life: Option<u64>,
@@ -381,27 +453,36 @@ pub struct FieldViewSnapshot {
 
 #[derive(Clone, Debug)]
 pub struct FieldHubConfig {
-    pub initial_target: FieldAddress,
+    /// `None`（既定）のとき `club-field` の `presence.List` から開いている Field（例 `#hq`）を自動検出して追従する
+    pub pinned_target: Option<FieldAddress>,
     pub endpoint: SocketAddr,
-    pub host_label: Option<String>,
     pub reconnect_interval: Duration,
 }
 
 impl Default for FieldHubConfig {
     fn default() -> Self {
         Self {
-            initial_target: FieldAddress::default_studio(),
+            pinned_target: None,
             endpoint: DEFAULT_FIELD_ENDPOINT
                 .parse()
                 .expect("valid default field endpoint"),
-            host_label: None,
             reconnect_interval: Duration::from_secs(5),
         }
     }
 }
 
 #[derive(Deserialize)]
+struct WireListReply {
+    #[serde(default)]
+    fields: Vec<FieldAddress>,
+}
+
+#[derive(Deserialize)]
 struct WireJoinReply {
+    #[serde(default)]
+    owner: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
     #[serde(default)]
     place: Option<String>,
     #[serde(default)]
@@ -413,18 +494,30 @@ struct WireJoinReply {
 }
 
 struct JoinedFieldUpstream {
+    joined_target: FieldAddress,
     place: String,
     life: u64,
     slave: ConnectedSlave,
 }
 
+/// `presence.List` の応答から優先入場する Field を選ぶ（手元 `owner == ""` 優先 → 先頭）
+pub fn select_preferred_listed_field(listed: &[FieldAddress]) -> Option<FieldAddress> {
+    let valid: Vec<&FieldAddress> = listed.iter().filter(|f| f.check().is_ok()).collect();
+    valid
+        .iter()
+        .find(|f| f.owner.is_empty())
+        .or_else(|| valid.first())
+        .map(|f| (*f).clone())
+}
+
 async fn connect_upstream_slave(
     addr: SocketAddr,
-    target: &FieldAddress,
+    pinned_target: Option<&FieldAddress>,
+    plist_hint: Option<&FieldAddress>,
 ) -> Result<JoinedFieldUpstream, JoinError> {
     if !addr.ip().is_loopback() {
         return Err(JoinError::Refused(
-            "non-loopback club-field endpoint requires pinned TLS (Step 2)".into(),
+            "non-loopback club-field endpoint is not permitted".into(),
         ));
     }
     let client =
@@ -442,12 +535,32 @@ async fn connect_upstream_slave(
                 .await
                 .map_err(|e| JoinError::Network(e.to_string()))?,
         );
+
+        // 明示固定ターゲットが無ければ `presence.List` で現在 `club-field` がホストしている Field（例 `#hq`）を自動解決する
+        let resolved_target = match pinned_target {
+            Some(pinned) => pinned.clone(),
+            None => {
+                let discovered = match tokio::time::timeout(
+                    Duration::from_secs(2),
+                    presence.request::<_, WireListReply>(FIELD_LIST_METHOD, &json!({})),
+                )
+                .await
+                {
+                    Ok(Ok(list_reply)) => select_preferred_listed_field(&list_reply.fields),
+                    _ => None,
+                };
+                discovered
+                    .or_else(|| plist_hint.cloned())
+                    .unwrap_or_else(FieldAddress::fallback_studio)
+            }
+        };
+
         let reply: WireJoinReply = presence
             .request(
                 JOIN,
                 &json!({
-                    "owner": target.owner,
-                    "name": target.name,
+                    "owner": resolved_target.owner,
+                    "name": resolved_target.name,
                 }),
             )
             .await
@@ -458,21 +571,29 @@ async fn connect_upstream_slave(
         let life = reply
             .life
             .ok_or_else(|| JoinError::Refused("missing life in JoinReply".into()))?;
+        let joined_target = match (reply.owner, reply.name) {
+            (Some(o), Some(n)) if !n.is_empty() => FieldAddress { owner: o, name: n },
+            _ => resolved_target,
+        };
         let place = reply.place.unwrap_or_else(|| "local".into());
         let slots = reply.slots.unwrap_or_default();
         let feed_stream = feed_acceptor.wait(FEED_PATIENCE).await?;
-        Ok((place, life, slots, presence, feed_stream))
+        Ok((joined_target, place, life, slots, presence, feed_stream))
     }
     .await;
 
     match entered {
-        Ok((place, life, slots, presence, feed_stream)) => {
+        Ok((joined_target, place, life, slots, presence, feed_stream)) => {
             let sync_snap = SyncSnap { life, slots };
             let slave = ConnectedSlave::attach(sync_snap, presence, feed_stream, client);
-            Ok(JoinedFieldUpstream { place, life, slave })
+            Ok(JoinedFieldUpstream {
+                joined_target,
+                place,
+                life,
+                slave,
+            })
         }
         Err(err) => {
-            // やってはいけない 1: 途中失敗時は必ず disconnect() して背景リソースを解放する
             let _ = client.disconnect().await;
             Err(err)
         }
@@ -480,11 +601,6 @@ async fn connect_upstream_slave(
 }
 
 enum WorkerCmd {
-    SwitchTarget {
-        target: FieldAddress,
-        endpoint: Option<SocketAddr>,
-        reply: oneshot::Sender<Result<FieldViewSnapshot, String>>,
-    },
     SetSlot {
         slot: String,
         value: Value,
@@ -510,26 +626,45 @@ pub struct FieldHub {
 
 impl FieldHub {
     pub fn in_memory() -> Arc<Self> {
-        // インメモリ試験時は存在しないエフェメラル loopback アドレスにして実機 :7879 に触れない
         let cfg = FieldHubConfig {
-            initial_target: FieldAddress::default_studio(),
+            pinned_target: None,
             endpoint: "[::1]:9".parse().unwrap(),
-            host_label: Some("test-mac".into()),
             reconnect_interval: Duration::from_secs(60),
         };
-        Self::start(cfg, Arc::new(NoopFieldDaemonController))
+        Self::start(cfg, Arc::new(NoopFieldDaemonController), None)
     }
 
-    pub fn start(cfg: FieldHubConfig, daemon_ctl: Arc<dyn FieldDaemonController>) -> Arc<Self> {
+    pub fn start(
+        cfg: FieldHubConfig,
+        daemon_ctl: Arc<dyn FieldDaemonController>,
+        registry_sync: Option<(Registry, Vec<ServerEntry>)>,
+    ) -> Arc<Self> {
         let initial_daemon = daemon_ctl.status();
+        let initial_addr = cfg
+            .pinned_target
+            .clone()
+            .or_else(|| {
+                initial_daemon
+                    .configured_target
+                    .as_deref()
+                    .and_then(|t| FieldAddress::parse(t).ok())
+            })
+            .unwrap_or_else(FieldAddress::fallback_studio);
+
+        if let Some((ref reg, ref non_field)) = registry_sync {
+            let initial_label = cfg
+                .pinned_target
+                .as_ref()
+                .map(FieldAddress::canonical)
+                .or_else(|| initial_daemon.configured_target.clone());
+            reg.replace(build_registry_entries(non_field, initial_label.as_deref()));
+        }
+
         let initial_snap = FieldViewSnapshot {
-            target: cfg.initial_target.canonical(),
-            scope: cfg.initial_target.scope(),
-            hub_publishable: cfg.initial_target.is_hub_publishable(),
+            target: initial_addr.canonical(),
+            scope: initial_addr.scope(),
+            hub_publishable: initial_addr.is_hub_publishable(),
             endpoint: cfg.endpoint.to_string(),
-            lan_invite_address: cfg
-                .initial_target
-                .lan_invite_address(cfg.host_label.as_deref()),
             connected: false,
             place: None,
             life: None,
@@ -547,10 +682,17 @@ impl FieldHub {
             state: Arc::clone(&state),
             events_tx: events_tx.clone(),
             cmd_tx,
-            daemon_ctl,
+            daemon_ctl: Arc::clone(&daemon_ctl),
         });
 
-        tokio::spawn(run_field_worker(cfg, state, events_tx, cmd_rx));
+        tokio::spawn(run_field_worker(
+            cfg,
+            daemon_ctl,
+            registry_sync,
+            state,
+            events_tx,
+            cmd_rx,
+        ));
         hub
     }
 
@@ -560,40 +702,6 @@ impl FieldHub {
 
     pub fn subscribe(&self) -> broadcast::Receiver<FieldViewSnapshot> {
         self.events_tx.subscribe()
-    }
-
-    pub async fn switch_target(
-        &self,
-        raw_target: &str,
-        raw_endpoint: Option<&str>,
-    ) -> Result<FieldViewSnapshot, String> {
-        let target = FieldAddress::parse(raw_target.trim()).map_err(|e| e.to_string())?;
-        let endpoint = match raw_endpoint.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(ep) => {
-                let parsed: SocketAddr = ep
-                    .parse()
-                    .map_err(|e| format!("invalid field socket endpoint {ep:?}: {e}"))?;
-                if !parsed.ip().is_loopback() {
-                    return Err(
-                        "non-loopback club-field endpoint is not permitted without pinned TLS"
-                            .into(),
-                    );
-                }
-                Some(parsed)
-            }
-            None => None,
-        };
-        let (tx, rx) = oneshot::channel();
-        self.cmd_tx
-            .send(WorkerCmd::SwitchTarget {
-                target,
-                endpoint,
-                reply: tx,
-            })
-            .await
-            .map_err(|_| "FieldHub worker stopped".to_string())?;
-        rx.await
-            .map_err(|_| "FieldHub worker dropped reply".to_string())?
     }
 
     pub async fn set_slot(&self, slot: &str, value: Value) -> Result<FieldViewSnapshot, String> {
@@ -664,16 +772,27 @@ fn convert_slots(slots: &BTreeMap<String, SlotState>) -> BTreeMap<String, FieldS
 
 async fn run_field_worker(
     cfg: FieldHubConfig,
+    daemon_ctl: Arc<dyn FieldDaemonController>,
+    registry_sync: Option<(Registry, Vec<ServerEntry>)>,
     state: Arc<Mutex<FieldViewSnapshot>>,
     events_tx: broadcast::Sender<FieldViewSnapshot>,
     mut cmd_rx: mpsc::Receiver<WorkerCmd>,
 ) {
-    let mut target = cfg.initial_target;
-    let mut endpoint = cfg.endpoint;
-    let host_label = cfg.host_label;
+    let endpoint = cfg.endpoint;
     let mut upstream: Option<JoinedFieldUpstream> = None;
     let mut logged_offline = false;
+    let mut last_registry_target: Option<String> = None;
     let mut next_connect_at = tokio::time::Instant::now();
+
+    let sync_registry = |new_target: &str, last: &mut Option<String>| {
+        if last.as_deref() == Some(new_target) {
+            return;
+        }
+        *last = Some(new_target.to_string());
+        if let Some((ref reg, ref non_field)) = registry_sync {
+            reg.replace(build_registry_entries(non_field, Some(new_target)));
+        }
+    };
 
     let publish = |mutate: &dyn Fn(&mut FieldViewSnapshot)| -> FieldViewSnapshot {
         let snap = {
@@ -687,18 +806,32 @@ async fn run_field_worker(
 
     loop {
         if upstream.is_none() && tokio::time::Instant::now() >= next_connect_at {
-            match connect_upstream_slave(endpoint, &target).await {
+            let ctl = Arc::clone(&daemon_ctl);
+            let plist_hint = tokio::task::spawn_blocking(move || ctl.status())
+                .await
+                .ok()
+                .and_then(|st| st.configured_target)
+                .and_then(|t| FieldAddress::parse(&t).ok());
+            match connect_upstream_slave(endpoint, cfg.pinned_target.as_ref(), plist_hint.as_ref())
+                .await
+            {
                 Ok(joined) => {
                     logged_offline = false;
                     let slots = convert_slots(&joined.slave.snapshot().slots);
                     let place = joined.place.clone();
                     let life = joined.life;
+                    let joined_addr = joined.joined_target.clone();
+                    let canonical = joined_addr.canonical();
                     info!(
-                        "field: connected to {} at {} (life {})",
-                        target, endpoint, life
+                        "field: auto-joined {} at {} (life {})",
+                        canonical, endpoint, life
                     );
+                    sync_registry(&canonical, &mut last_registry_target);
                     upstream = Some(joined);
                     publish(&|s| {
+                        s.target = canonical.clone();
+                        s.scope = joined_addr.scope();
+                        s.hub_publishable = joined_addr.is_hub_publishable();
                         s.connected = true;
                         s.place = Some(place.clone());
                         s.life = Some(life);
@@ -710,11 +843,16 @@ async fn run_field_worker(
                 Err(err) => {
                     let msg = err.to_string();
                     if !logged_offline {
-                        info!("field: waiting for {} at {} ({})", target, endpoint, msg);
+                        info!("field: waiting for club-field at {} ({})", endpoint, msg);
                         logged_offline = true;
                     }
                     next_connect_at = tokio::time::Instant::now() + cfg.reconnect_interval;
                     publish(&|s| {
+                        if let Some(ref hint) = plist_hint {
+                            s.target = hint.canonical();
+                            s.scope = hint.scope();
+                            s.hub_publishable = hint.is_hub_publishable();
+                        }
                         s.connected = false;
                         s.place = None;
                         s.life = None;
@@ -759,13 +897,14 @@ async fn run_field_worker(
                 if let Some(up) = upstream.take() {
                     up.slave.leave().await;
                 }
-                next_connect_at = tokio::time::Instant::now() + cfg.reconnect_interval;
+                // `field up -d --field '#hq'` 等での再起動時は即座に新しい Field 名を拾い直すため短い間隔で再試行
+                next_connect_at = tokio::time::Instant::now() + Duration::from_millis(250);
                 publish(&|s| {
                     s.connected = false;
                     s.place = None;
                     s.life = None;
                     s.slots.clear();
-                    s.last_error = Some("club-field stopped or disconnected".into());
+                    s.last_error = Some("club-field stopped or restarted".into());
                 });
             }
             Step::Cmd(None) => {
@@ -781,59 +920,6 @@ async fn run_field_worker(
                     }
                     let _ = reply.send(());
                     break;
-                }
-                WorkerCmd::SwitchTarget {
-                    target: new_target,
-                    endpoint: new_ep,
-                    reply,
-                } => {
-                    if let Some(up) = upstream.take() {
-                        up.slave.leave().await;
-                    }
-                    target = new_target;
-                    if let Some(ep) = new_ep {
-                        endpoint = ep;
-                    }
-                    let invite = target.lan_invite_address(host_label.as_deref());
-                    let connect_res = connect_upstream_slave(endpoint, &target).await;
-                    let snap = match connect_res {
-                        Ok(joined) => {
-                            logged_offline = false;
-                            let slots = convert_slots(&joined.slave.snapshot().slots);
-                            let place = joined.place.clone();
-                            let life = joined.life;
-                            upstream = Some(joined);
-                            publish(&|s| {
-                                s.target = target.canonical();
-                                s.scope = target.scope();
-                                s.hub_publishable = target.is_hub_publishable();
-                                s.endpoint = endpoint.to_string();
-                                s.lan_invite_address = invite.clone();
-                                s.connected = true;
-                                s.place = Some(place.clone());
-                                s.life = Some(life);
-                                s.slots = slots.clone();
-                                s.last_error = None;
-                            })
-                        }
-                        Err(err) => {
-                            next_connect_at = tokio::time::Instant::now() + cfg.reconnect_interval;
-                            let msg = err.to_string();
-                            publish(&|s| {
-                                s.target = target.canonical();
-                                s.scope = target.scope();
-                                s.hub_publishable = target.is_hub_publishable();
-                                s.endpoint = endpoint.to_string();
-                                s.lan_invite_address = invite.clone();
-                                s.connected = false;
-                                s.place = None;
-                                s.life = None;
-                                s.slots.clear();
-                                s.last_error = Some(msg.clone());
-                            })
-                        }
-                    };
-                    let _ = reply.send(Ok(snap));
                 }
                 WorkerCmd::SetSlot { slot, value, reply } => {
                     let Some(ref up) = upstream else {
@@ -862,19 +948,35 @@ async fn run_field_worker(
                     immediate_reconnect,
                     reply,
                 } => {
+                    let plist_hint = daemon
+                        .configured_target
+                        .as_deref()
+                        .and_then(|t| FieldAddress::parse(t).ok());
                     if !daemon.running
                         && let Some(up) = upstream.take()
                     {
                         up.slave.leave().await;
                     }
                     if immediate_reconnect && upstream.is_none() {
-                        if let Ok(joined) = connect_upstream_slave(endpoint, &target).await {
+                        if let Ok(joined) = connect_upstream_slave(
+                            endpoint,
+                            cfg.pinned_target.as_ref(),
+                            plist_hint.as_ref(),
+                        )
+                        .await
+                        {
                             logged_offline = false;
                             let slots = convert_slots(&joined.slave.snapshot().slots);
                             let place = joined.place.clone();
                             let life = joined.life;
+                            let joined_addr = joined.joined_target.clone();
+                            let canonical = joined_addr.canonical();
+                            sync_registry(&canonical, &mut last_registry_target);
                             upstream = Some(joined);
                             let snap = publish(&|s| {
+                                s.target = canonical.clone();
+                                s.scope = joined_addr.scope();
+                                s.hub_publishable = joined_addr.is_hub_publishable();
                                 s.daemon_installed = daemon.installed;
                                 s.daemon_running = true;
                                 s.connected = true;
@@ -893,6 +995,11 @@ async fn run_field_worker(
                         s.daemon_installed = daemon.installed;
                         s.daemon_running = daemon.running;
                         if !is_conn {
+                            if let Some(ref hint) = plist_hint {
+                                s.target = hint.canonical();
+                                s.scope = hint.scope();
+                                s.hub_publishable = hint.is_hub_publishable();
+                            }
                             s.connected = false;
                             s.place = None;
                             s.life = None;
@@ -941,29 +1048,6 @@ pub async fn serve_field(
                         json!({
                             "snapshot": hub.snapshot(),
                         })
-                    }
-                    "SwitchTarget" => {
-                        let target = payload.get("target").and_then(Value::as_str).unwrap_or("");
-                        let endpoint = payload.get("endpoint").and_then(Value::as_str);
-                        match hub.switch_target(target, endpoint).await {
-                            Ok(snap) if snap.connected => json!({ "ok": true, "snapshot": snap }),
-                            Ok(snap) => {
-                                let err = snap
-                                    .last_error
-                                    .clone()
-                                    .unwrap_or_else(|| "field is not reachable".into());
-                                json!({
-                                    "ok": false,
-                                    "error": err,
-                                    "snapshot": snap,
-                                })
-                            }
-                            Err(err) => json!({
-                                "ok": false,
-                                "error": err,
-                                "snapshot": hub.snapshot(),
-                            }),
-                        }
                     }
                     "SetSlot" => {
                         let slot = payload.get("slot").and_then(Value::as_str).unwrap_or("");
