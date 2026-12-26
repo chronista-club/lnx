@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Build lnx CLI/MCP binary (release) and install to ~/.local/bin/lnx"
+set -euo pipefail
+
+cargo build --release -p lnx-cli
+mkdir -p "$HOME/.local/bin"
+install -m 755 target/release/lnx "$HOME/.local/bin/lnx"
+echo "installed: $HOME/.local/bin/lnx ($("$HOME/.local/bin/lnx" --version))"

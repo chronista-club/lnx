@@ -72,19 +72,23 @@ const SETUP_PROFILES: &[&str] = &["roto"];
 
 pub fn is_observer_only_client(client_id: &str) -> bool {
     let lower = client_id.trim().to_ascii_lowercase();
-    matches!(
-        lower.as_str(),
-        "lnx-creare"
-            | "club.chronista.lnx.creare"
-            | "club.chronista.lnx.creare.mac"
-            | "tech.anycreative.lnx"
-            | "tech.anycreative.lnx.mac"
-            | "menubar"
-            | "service-probe"
-            | "claude-inspect"
-            | "vp-monitor"
-            | "shutdown-test"
-    )
+    lower == "lnx-cli"
+        || lower.starts_with("lnx-cli:")
+        || lower == "lnx-mcp"
+        || lower.starts_with("lnx-mcp:")
+        || matches!(
+            lower.as_str(),
+            "lnx-creare"
+                | "club.chronista.lnx.creare"
+                | "club.chronista.lnx.creare.mac"
+                | "tech.anycreative.lnx"
+                | "tech.anycreative.lnx.mac"
+                | "menubar"
+                | "service-probe"
+                | "claude-inspect"
+                | "vp-monitor"
+                | "shutdown-test"
+        )
 }
 
 pub fn friendly_client_label(client_id: &str) -> String {
@@ -93,6 +97,7 @@ pub fn friendly_client_label(client_id: &str) -> String {
         "vp" | "vantage-point" => "Vantage Point".into(),
         "creo-inspector" => "Creo Inspector".into(),
         "dark-night" | "darknight" => "DarkNight".into(),
+        "mf-studio" => "Modeling Factory".into(),
         other => other.to_string(),
     }
 }
@@ -273,20 +278,20 @@ impl Runtime {
                     .entry(hello.client_id.clone())
                     .or_insert_with(|| friendly_client_label(&hello.client_id));
             }
-        }
-        if saved.initialized_clients.insert(hello.client_id.clone()) {
-            let initial: Vec<_> = candidate
-                .gears
-                .iter()
-                .filter(|(_, d)| {
-                    d.assignment.revision == 0
-                        && d.assignment.client_id.is_none()
-                        && hello.initial_enabled_profiles.contains(&d.profile_id)
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in initial {
-                candidate.enable(&id, session, 0, false)?;
+            if saved.initialized_clients.insert(hello.client_id.clone()) {
+                let initial: Vec<_> = candidate
+                    .gears
+                    .iter()
+                    .filter(|(_, d)| {
+                        d.assignment.revision == 0
+                            && d.assignment.client_id.is_none()
+                            && hello.initial_enabled_profiles.contains(&d.profile_id)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in initial {
+                    candidate.enable(&id, session, 0, false)?;
+                }
             }
         }
         self.commit(candidate, saved)?;

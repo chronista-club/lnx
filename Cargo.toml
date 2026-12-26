@@ -6,6 +6,7 @@ members = [
     "crates/lnx-surface",
     "crates/lnx-vp-plugin",
     "crates/lnx-client",
+    "crates/lnx-cli",
     "crates/lnx-server",
 ]
 
