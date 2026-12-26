@@ -445,8 +445,13 @@ struct MacCockpitView: View {
                             Text(prof == activeProf ? "✓ \(prof)" : prof)
                         }
                     }
+                    Divider()
+                    Button {
+                        Task { await server.saveRackProfile(activeProf) }
+                    } label: {
+                        Text(L10n.tr(lang, en: "Overwrite “\(activeProf)”", ja: "「\(activeProf)」を上書き保存", de: "„\(activeProf)“ überschreiben"))
+                    }
                     if activeProf != "default" {
-                        Divider()
                         Button(role: .destructive) {
                             Task { await server.deleteRackProfile(activeProf) }
                         } label: {
@@ -462,6 +467,19 @@ struct MacCockpitView: View {
                 .menuStyle(.borderedButton)
                 .controlSize(.small)
                 .fixedSize()
+                .disabled(!server.phase.isRunning || isUsingDemoGear)
+
+                Button {
+                    Task { await server.saveRackProfile(activeProf) }
+                } label: {
+                    Label(
+                        L10n.tr(lang, en: "Overwrite", ja: "上書き", de: "Überschreiben"),
+                        systemImage: "square.and.arrow.down"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(L10n.tr(lang, en: "Overwrite “\(activeProf)” with current rack layout and routing", ja: "現在の並び・割当で「\(activeProf)」を上書き保存", de: "Aktuelles Rack-Layout in „\(activeProf)“ überschreiben"))
                 .disabled(!server.phase.isRunning || isUsingDemoGear)
 
                 HStack(spacing: 4) {

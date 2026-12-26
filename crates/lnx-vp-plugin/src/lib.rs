@@ -795,6 +795,14 @@ impl LnxAction {
                 _ => Err(bad("expected non-empty Text(profile_name)")),
             };
         }
+        if let Some(name) = id.strip_prefix("rack.profile.save:") {
+            if name.trim().is_empty() {
+                return Err(bad("missing profile name"));
+            }
+            return Ok(Self::SaveRackProfile {
+                name: name.trim().to_string(),
+            });
+        }
         if let Some(name) = id.strip_prefix("rack.profile.delete:") {
             if name.trim().is_empty() {
                 return Err(bad("missing profile name"));
@@ -1101,19 +1109,27 @@ pub fn build_lnx_pane(
             action_id: "rack.profile.save".into(),
         },
     ];
+    let mut action_buttons = vec![ButtonItem {
+        id: format!("rack.profile.overwrite.{active_profile}"),
+        label: format!("「{active_profile}」を上書き保存"),
+        selected: false,
+        variant: ButtonVariant::Primary,
+        action_id: format!("rack.profile.save:{active_profile}"),
+    }];
     if active_profile != "default" {
-        profile_nodes.push(PaneNode::ButtonRow {
-            id: "rack.profile.actions".into(),
-            label: None,
-            buttons: vec![ButtonItem {
-                id: format!("rack.profile.delete.{active_profile}"),
-                label: format!("プロファイル「{active_profile}」を削除"),
-                selected: false,
-                variant: ButtonVariant::Danger,
-                action_id: format!("rack.profile.delete:{active_profile}"),
-            }],
+        action_buttons.push(ButtonItem {
+            id: format!("rack.profile.delete.{active_profile}"),
+            label: format!("プロファイル「{active_profile}」を削除"),
+            selected: false,
+            variant: ButtonVariant::Danger,
+            action_id: format!("rack.profile.delete:{active_profile}"),
         });
     }
+    profile_nodes.push(PaneNode::ButtonRow {
+        id: "rack.profile.actions".into(),
+        label: None,
+        buttons: action_buttons,
+    });
     sections.push(PaneSection {
         id: "rack_profiles".into(),
         title: Some(format!("Rack Profile · {active_profile}")),
@@ -2576,6 +2592,33 @@ mod tests {
         assert!(
             fgdp_card.5.is_empty(),
             "折りたたみ時は余分な展開ボタン行を持たず2行に収めること"
+        );
+
+        // 5. Rack Profile セクションに現在のアクティブプロファイルへのワンクリック上書き保存ボタンがあること
+        let profile_actions = pane
+            .find_node(|n| match n {
+                PaneNode::ButtonRow { id, buttons, .. } if id == "rack.profile.actions" => {
+                    Some(buttons.clone())
+                }
+                _ => None,
+            })
+            .expect("rack.profile.actions button row");
+        assert!(
+            profile_actions
+                .iter()
+                .any(|b| b.action_id == "rack.profile.save:default"),
+            "active profile must expose one-click overwrite save button"
+        );
+        let parsed = LnxAction::parse(&DispatchActionRequest {
+            action_id: "rack.profile.save:anycreative-hq".into(),
+            value: ActionValue::Click,
+        })
+        .expect("parse rack.profile.save:<name>");
+        assert_eq!(
+            parsed,
+            LnxAction::SaveRackProfile {
+                name: "anycreative-hq".into()
+            }
         );
     }
 }
