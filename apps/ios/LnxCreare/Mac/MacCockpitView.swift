@@ -260,6 +260,7 @@ struct MacCockpitView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .restart:
                     Button {
@@ -268,10 +269,12 @@ struct MacCockpitView: View {
                         HStack(spacing: 5) {
                             Icon.view(.arrowClockwise, size: 13)
                             Text(L10n.restartButton(lang))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .stop:
                     Button {
@@ -280,10 +283,12 @@ struct MacCockpitView: View {
                         HStack(spacing: 5) {
                             Icon.view(.stop, size: 13)
                             Text(L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .openLoginItems:
                     Button(L10n.loginItemsButton(lang)) {
@@ -291,6 +296,7 @@ struct MacCockpitView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -306,37 +312,55 @@ struct MacCockpitView: View {
                 HStack(spacing: 5) {
                     Icon.view(server.tracing ? .waveform : .waveformSlash, size: 13)
                     Text(server.tracing ? "Trace ON" : "Trace")
+                        .lineLimit(1)
                 }
             }
             .buttonStyle(.bordered)
             .tint(server.tracing ? .green : nil)
             .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
 
             Button {
                 showingSurfaceConsole = true
             } label: {
                 HStack(spacing: 5) {
                     Icon.view(.waveform, size: 13)
-                    Text(L10n.cockpitConsoleButton(lang))
+                    Text(L10n.tr(lang, en: "Console", ja: "音声", de: "Konsole"))
+                        .lineLimit(1)
                 }
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
             .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(L10n.tr(lang, en: "Open Mixer & Voice Console", ja: "ミキサー & 音声コンソールを開く", de: "Mixer- & Sprachkonsole öffnen"))
             .accessibilityIdentifier("cockpit.surfaceConsole")
 
-            Button {
-                offeringPairing = true
-            } label: {
-                HStack(spacing: 5) {
-                    Icon.view(.qrCode, size: 13)
-                    Text(L10n.pairIPadButton(lang))
+            Menu {
+                Button {
+                    offeringPairing = true
+                } label: {
+                    Label(
+                        L10n.tr(
+                            lang,
+                            en: "Pair iPhone / iPad (QR)…",
+                            ja: "iPhone / iPad をペアリング (QR)…",
+                            de: "iPhone / iPad koppeln (QR)…"
+                        ),
+                        systemImage: "qrcode"
+                    )
                 }
+                .disabled(!server.phase.isRunning)
+                .accessibilityIdentifier("home.pairIPad")
+            } label: {
+                Image(systemName: "gearshape")
             }
-            .buttonStyle(.bordered)
+            .menuStyle(.borderedButton)
+            .menuIndicator(.hidden)
             .controlSize(.small)
-            .disabled(!server.phase.isRunning)
-            .accessibilityIdentifier("home.pairIPad")
+            .fixedSize()
+            .help(L10n.tr(lang, en: "Settings & Pairing", ja: "設定・ペアリング", de: "Einstellungen & Kopplung"))
+            .accessibilityIdentifier("cockpit.metaMenu")
 
             LanguageMenuButton()
         }
@@ -445,8 +469,13 @@ struct MacCockpitView: View {
                             Text(prof == activeProf ? "✓ \(prof)" : prof)
                         }
                     }
+                    Divider()
+                    Button {
+                        Task { await server.saveRackProfile(activeProf) }
+                    } label: {
+                        Text(L10n.tr(lang, en: "Overwrite “\(activeProf)”", ja: "「\(activeProf)」を上書き保存", de: "„\(activeProf)“ überschreiben"))
+                    }
                     if activeProf != "default" {
-                        Divider()
                         Button(role: .destructive) {
                             Task { await server.deleteRackProfile(activeProf) }
                         } label: {
@@ -462,6 +491,19 @@ struct MacCockpitView: View {
                 .menuStyle(.borderedButton)
                 .controlSize(.small)
                 .fixedSize()
+                .disabled(!server.phase.isRunning || isUsingDemoGear)
+
+                Button {
+                    Task { await server.saveRackProfile(activeProf) }
+                } label: {
+                    Label(
+                        L10n.tr(lang, en: "Overwrite", ja: "上書き", de: "Überschreiben"),
+                        systemImage: "square.and.arrow.down"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(L10n.tr(lang, en: "Overwrite “\(activeProf)” with current rack layout and routing", ja: "現在の並び・割当で「\(activeProf)」を上書き保存", de: "Aktuelles Rack-Layout in „\(activeProf)“ überschreiben"))
                 .disabled(!server.phase.isRunning || isUsingDemoGear)
 
                 HStack(spacing: 4) {
