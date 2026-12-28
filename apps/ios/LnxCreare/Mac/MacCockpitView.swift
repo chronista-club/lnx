@@ -22,7 +22,7 @@ struct MacCockpitView: View {
     @State private var editMaker = ""
     @State private var editModel = ""
     @State private var editKind = "custom"
-    @State private var offeringPairing = false
+    @State private var showingSettings = false
     @State private var showingSurfaceConsole = false
     @State private var showingDemoGear = false
 
@@ -72,33 +72,47 @@ struct MacCockpitView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            topBar
-            bannerStrip
-            GeometryReader { geo in
-                let leftWidth = max(600, (geo.size.width - 12) * 0.68)
-                HStack(alignment: .top, spacing: 12) {
-                    rackCard
-                        .frame(width: leftWidth)
-                        .frame(maxHeight: .infinity)
-                    VStack(spacing: 12) {
-                        clientsCard
-                        registryCard
-                        Spacer(minLength: 0)
+        ZStack {
+            VStack(spacing: 12) {
+                topBar
+                bannerStrip
+                GeometryReader { geo in
+                    let leftWidth = max(600, (geo.size.width - 12) * 0.68)
+                    HStack(alignment: .top, spacing: 12) {
+                        rackCard
+                            .frame(width: leftWidth)
+                            .frame(maxHeight: .infinity)
+                        VStack(spacing: 12) {
+                            clientsCard
+                            registryCard
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            liveDockCard
+                liveDockCard
+            }
+            .padding(14)
+
+            if showingSettings {
+                MacSettingsOverlay(
+                    server: server,
+                    supervisor: supervisor,
+                    logs: logs,
+                    updater: updater,
+                    header: header,
+                    onClose: {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            showingSettings = false
+                        }
+                    }
+                )
+                .zIndex(10)
+            }
         }
-        .padding(14)
         .frame(minWidth: 980, minHeight: 640)
-        .sheet(isPresented: $offeringPairing) {
-            PairingOfferView { offeringPairing = false }
-                .preferredColorScheme(.dark)
-        }
         .sheet(isPresented: $showingSurfaceConsole) {
             GearSurfaceConsoleView(target: .localDaemon(port: LnxDefaults.port)) {
                 showingSurfaceConsole = false
@@ -298,87 +312,17 @@ struct MacCockpitView: View {
             .help(L10n.tr(lang, en: "Open Mixer & Voice Console", ja: "ミキサー & 音声コンソールを開く", de: "Mixer- & Sprachkonsole öffnen"))
             .accessibilityIdentifier("cockpit.surfaceConsole")
 
-            Menu {
-                Button {
-                    offeringPairing = true
-                } label: {
-                    Label(
-                        L10n.tr(
-                            lang,
-                            en: "Pair iPhone / iPad (QR)…",
-                            ja: "iPhone / iPad をペアリング (QR)…",
-                            de: "iPhone / iPad koppeln (QR)…"
-                        ),
-                        systemImage: "qrcode"
-                    )
-                }
-                .disabled(!server.phase.isRunning)
-                .accessibilityIdentifier("home.pairIPad")
-
-                Button {
-                    if server.tracing {
-                        server.stopTrace()
-                    } else {
-                        server.startTrace()
-                        logs.tab = .trace
-                        logs.dockExpanded = true
-                    }
-                } label: {
-                    Label(
-                        server.tracing
-                            ? L10n.tr(lang, en: "Stop MIDI Trace", ja: "MIDI トレースを止める", de: "MIDI-Trace stoppen")
-                            : L10n.tr(lang, en: "Start MIDI Trace", ja: "MIDI トレースを開始", de: "MIDI-Trace starten"),
-                        systemImage: server.tracing ? "waveform.slash" : "waveform"
-                    )
-                }
-
-                if server.phase.actions.contains(.restart) || server.phase.actions.contains(.stop) {
-                    Divider()
-                    if server.phase.actions.contains(.restart) {
-                        Button {
-                            Task { await server.restart() }
-                        } label: {
-                            Label(L10n.restartButton(lang), systemImage: "arrow.clockwise")
-                        }
-                        .disabled(server.busy)
-                    }
-                    if server.phase.actions.contains(.stop) {
-                        Button(role: .destructive) {
-                            Task { await server.stop() }
-                        } label: {
-                            Label(
-                                L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang),
-                                systemImage: "stop.circle"
-                            )
-                        }
-                        .disabled(server.busy)
-                    }
-                }
-
-                Divider()
-
-                Menu {
-                    ForEach(AppLanguage.allCases) { option in
-                        Button {
-                            langSettings.language = option
-                        } label: {
-                            Text(lang == option ? "✓ \(option.nativeName)" : option.nativeName)
-                        }
-                    }
-                } label: {
-                    Label(
-                        L10n.tr(lang, en: "Language (\(lang.shortCode))", ja: "言語 (\(lang.shortCode))", de: "Sprache (\(lang.shortCode))"),
-                        systemImage: "globe"
-                    )
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    showingSettings = true
                 }
             } label: {
                 Image(systemName: "gearshape")
             }
-            .menuStyle(.borderedButton)
-            .menuIndicator(.hidden)
+            .buttonStyle(.bordered)
             .controlSize(.small)
             .fixedSize()
-            .help(L10n.tr(lang, en: "Settings, Server & Pairing", ja: "設定・サーバ操作・ペアリング", de: "Einstellungen, Server & Kopplung"))
+            .help(L10n.tr(lang, en: "Settings", ja: "設定を開く", de: "Einstellungen öffnen"))
             .accessibilityIdentifier("cockpit.metaMenu")
         }
     }
