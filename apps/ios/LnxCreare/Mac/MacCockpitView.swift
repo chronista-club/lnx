@@ -119,98 +119,84 @@ struct MacCockpitView: View {
 
     private var topBar: some View {
         let snap = header
-        return HStack(spacing: 14) {
+        return HStack(spacing: 10) {
             statusBadge(snap)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(AppInfo.name)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(snap.identityLine)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-                if let hb = snap.heartbeatLine {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.accentColor.opacity((supervisor.heartbeat?.seq ?? 0).isMultiple(of: 2) ? 0.45 : 0.95))
-                            .frame(width: 6, height: 6)
-                            .animation(.easeOut(duration: 0.35), value: supervisor.heartbeat?.seq ?? 0)
-                        Text(hb)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.white.opacity(0.55))
-                            .accessibilityIdentifier("home.heartbeat")
-                    }
-                }
-            }
+            Text(AppInfo.name)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text(snap.identityLine)
+                .font(.caption.monospaced())
+                .foregroundStyle(.white.opacity(0.60))
+                .lineLimit(1)
+                .truncationMode(.tail)
 
             Spacer(minLength: 8)
 
             kpiStrip(snap)
 
-            Divider()
-                .frame(height: 26)
-                .overlay(Color.white.opacity(0.12))
-
             actionButtons
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(cockpitCardBackground)
     }
 
     private func statusBadge(_ snap: CockpitHeaderSnapshot) -> some View {
         let color = statusToneColor(snap.tone)
-        return HStack(spacing: 6) {
+        return HStack(spacing: 5) {
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
+                .frame(width: 7, height: 7)
             Text(L10n.phaseBadge(server.phase, in: lang))
-                .font(.caption.weight(.semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(color.opacity(0.20), in: Capsule())
-        .overlay(Capsule().stroke(color.opacity(0.55), lineWidth: 1))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(color.opacity(0.18), in: Capsule())
+        .overlay(Capsule().stroke(color.opacity(0.45), lineWidth: 1))
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func kpiStrip(_ snap: CockpitHeaderSnapshot) -> some View {
-        HStack(spacing: 8) {
-            kpiPill(
-                title: L10n.tr(lang, en: "Mounted", ja: "Rack 接続", de: "Im Rack"),
-                value: L10n.tr(lang, en: "\(snap.presentCount)U", ja: "\(snap.presentCount) 台", de: "\(snap.presentCount)U"),
-                tint: .white.opacity(0.88)
-            )
+        HStack(spacing: 6) {
             HStack(spacing: 5) {
-                Text(L10n.tr(lang, en: "Active", ja: "使用中", de: "Aktiv"))
+                Text("\(snap.presentCount)U")
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                Text("·")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.35))
                 Text("\(snap.activeCount)")
-                    .font(.caption.monospaced().weight(.semibold))
+                    .font(.caption2.monospaced().weight(.semibold))
                     .foregroundStyle(.green)
                 ForEach(snap.activeApps, id: \.self) { app in
                     if let icon = AppIcons.shared.icon(for: app) {
                         Image(nsImage: icon)
                             .resizable()
-                            .frame(width: 14, height: 14)
+                            .frame(width: 13, height: 13)
                             .help(app)
                     } else {
                         Text(app)
                             .font(.caption2.monospaced())
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.white.opacity(0.70))
                     }
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(.white.opacity(0.06), in: Capsule())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(.white.opacity(0.055), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
 
             if snap.attentionCount > 0 {
                 kpiPill(
                     title: L10n.tr(lang, en: "Attention", ja: "要確認", de: "Prüfen"),
-                    value: L10n.tr(lang, en: "\(snap.attentionCount)", ja: "\(snap.attentionCount) 件", de: "\(snap.attentionCount)"),
+                    value: "\(snap.attentionCount)",
                     tint: .orange
                 )
             }
@@ -218,75 +204,52 @@ struct MacCockpitView: View {
     }
 
     private func kpiPill(title: String, value: String, tint: Color) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(title)
                 .font(.caption2)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.white.opacity(0.60))
             Text(value)
-                .font(.caption.monospaced().weight(.semibold))
+                .font(.caption2.monospaced().weight(.semibold))
                 .foregroundStyle(tint)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(.white.opacity(0.06), in: Capsule())
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(tint.opacity(0.14), in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var actionButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if let available = updater.availableUpdateVersion {
                 Button {
                     updater.checkForUpdates()
                 } label: {
-                    HStack(spacing: 5) {
-                        Icon.view(.arrowClockwise, size: 13)
+                    HStack(spacing: 4) {
+                        Icon.view(.arrowClockwise, size: 12)
                         Text(L10n.updateAvailablePill(available, in: lang))
+                            .lineLimit(1)
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
                 .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
             }
 
+            // 停止中・要承認時のみ 1st ビューに起動/承認ボタンを出す
             ForEach(server.phase.actions, id: \.self) { action in
                 switch action {
                 case .start:
                     Button {
                         Task { await server.start() }
                     } label: {
-                        HStack(spacing: 5) {
-                            Icon.view(.play, size: 13)
+                        HStack(spacing: 4) {
+                            Icon.view(.play, size: 12)
                             Text(L10n.startButton(lang))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(server.busy)
-                case .restart:
-                    Button {
-                        Task { await server.restart() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Icon.view(.arrowClockwise, size: 13)
-                            Text(L10n.restartButton(lang))
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(server.busy)
-                case .stop:
-                    Button {
-                        Task { await server.stop() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Icon.view(.stop, size: 13)
-                            Text(L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang))
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
@@ -297,34 +260,33 @@ struct MacCockpitView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .fixedSize(horizontal: true, vertical: false)
+                case .restart, .stop:
+                    EmptyView()
                 }
             }
 
-            Button {
-                if server.tracing {
+            if server.tracing {
+                Button {
                     server.stopTrace()
-                } else {
-                    server.startTrace()
-                    logs.tab = .trace
-                    logs.dockExpanded = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Icon.view(.waveform, size: 12)
+                        Text("Trace ON")
+                            .lineLimit(1)
+                    }
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Icon.view(server.tracing ? .waveform : .waveformSlash, size: 13)
-                    Text(server.tracing ? "Trace ON" : "Trace")
-                        .lineLimit(1)
-                }
+                .buttonStyle(.bordered)
+                .tint(.green)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+                .help(L10n.tr(lang, en: "Stop MIDI Trace", ja: "MIDI トレースを止める", de: "MIDI-Trace stoppen"))
             }
-            .buttonStyle(.bordered)
-            .tint(server.tracing ? .green : nil)
-            .controlSize(.small)
-            .fixedSize(horizontal: true, vertical: false)
 
             Button {
                 showingSurfaceConsole = true
             } label: {
-                HStack(spacing: 5) {
-                    Icon.view(.waveform, size: 13)
+                HStack(spacing: 4) {
+                    Icon.view(.waveform, size: 12)
                     Text(L10n.tr(lang, en: "Console", ja: "音声", de: "Konsole"))
                         .lineLimit(1)
                 }
@@ -352,6 +314,63 @@ struct MacCockpitView: View {
                 }
                 .disabled(!server.phase.isRunning)
                 .accessibilityIdentifier("home.pairIPad")
+
+                Button {
+                    if server.tracing {
+                        server.stopTrace()
+                    } else {
+                        server.startTrace()
+                        logs.tab = .trace
+                        logs.dockExpanded = true
+                    }
+                } label: {
+                    Label(
+                        server.tracing
+                            ? L10n.tr(lang, en: "Stop MIDI Trace", ja: "MIDI トレースを止める", de: "MIDI-Trace stoppen")
+                            : L10n.tr(lang, en: "Start MIDI Trace", ja: "MIDI トレースを開始", de: "MIDI-Trace starten"),
+                        systemImage: server.tracing ? "waveform.slash" : "waveform"
+                    )
+                }
+
+                if server.phase.actions.contains(.restart) || server.phase.actions.contains(.stop) {
+                    Divider()
+                    if server.phase.actions.contains(.restart) {
+                        Button {
+                            Task { await server.restart() }
+                        } label: {
+                            Label(L10n.restartButton(lang), systemImage: "arrow.clockwise")
+                        }
+                        .disabled(server.busy)
+                    }
+                    if server.phase.actions.contains(.stop) {
+                        Button(role: .destructive) {
+                            Task { await server.stop() }
+                        } label: {
+                            Label(
+                                L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang),
+                                systemImage: "stop.circle"
+                            )
+                        }
+                        .disabled(server.busy)
+                    }
+                }
+
+                Divider()
+
+                Menu {
+                    ForEach(AppLanguage.allCases) { option in
+                        Button {
+                            langSettings.language = option
+                        } label: {
+                            Text(lang == option ? "✓ \(option.nativeName)" : option.nativeName)
+                        }
+                    }
+                } label: {
+                    Label(
+                        L10n.tr(lang, en: "Language (\(lang.shortCode))", ja: "言語 (\(lang.shortCode))", de: "Sprache (\(lang.shortCode))"),
+                        systemImage: "globe"
+                    )
+                }
             } label: {
                 Image(systemName: "gearshape")
             }
@@ -359,10 +378,8 @@ struct MacCockpitView: View {
             .menuIndicator(.hidden)
             .controlSize(.small)
             .fixedSize()
-            .help(L10n.tr(lang, en: "Settings & Pairing", ja: "設定・ペアリング", de: "Einstellungen & Kopplung"))
+            .help(L10n.tr(lang, en: "Settings, Server & Pairing", ja: "設定・サーバ操作・ペアリング", de: "Einstellungen, Server & Kopplung"))
             .accessibilityIdentifier("cockpit.metaMenu")
-
-            LanguageMenuButton()
         }
     }
 
@@ -1223,7 +1240,7 @@ struct MacCockpitView: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(L10n.tr(lang, en: "Stage Registry", ja: "場のサーバ（Registry）", de: "Stage-Registry"))
+                Text(L10n.tr(lang, en: "Field Servers", ja: "フィールドサーバ", de: "Feld-Server"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                 Spacer()
@@ -1247,7 +1264,7 @@ struct MacCockpitView: View {
             switch regState {
             case .disconnected:
                 HStack {
-                    Text(L10n.tr(lang, en: "Start lnx server to inspect stage peers", ja: "lnx サーバ未接続のため未取得です", de: "lnx-Server starten, um Peers zu sehen"))
+                    Text(L10n.tr(lang, en: "Start lnx server to discover field servers", ja: "lnx サーバ未接続のため未取得です", de: "lnx-Server starten, um Feld-Server zu finden"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.42))
                     Spacer()
@@ -1256,7 +1273,7 @@ struct MacCockpitView: View {
                 .padding(.vertical, 12)
             case .empty:
                 HStack {
-                    Text(L10n.tr(lang, en: "No external servers configured (lnx-server.toml)", ja: "登録された外部サーバはありません（lnx-server.toml）", de: "Keine externen Server konfiguriert (lnx-server.toml)"))
+                    Text(L10n.tr(lang, en: "No active field servers found", ja: "稼働中のフィールドサーバはありません", de: "Keine aktiven Feld-Server gefunden"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.42))
                     Spacer()
@@ -1303,52 +1320,55 @@ struct MacCockpitView: View {
     // MARK: - Bottom Pane: Live Dock (Flow & MIDI Trace)
 
     private var liveDockCard: some View {
-        VStack(spacing: 0) {
+        let snap = header
+        return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         logs.dockExpanded.toggle()
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Icon.view(.caretRight, size: 12)
+                    HStack(spacing: 5) {
+                        Icon.view(.caretRight, size: 11)
                             .rotationEffect(.degrees(logs.dockExpanded ? 90 : 0))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.white.opacity(0.65))
                         Text("Live Dock")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                        if server.tracing && !logs.dockExpanded {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 6, height: 6)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                Picker("", selection: $logs.tab) {
-                    ForEach(GearLogTab.allCases) { tab in
-                        Text(tab.title(in: lang)).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 190)
-                .controlSize(.small)
-                .onChange(of: logs.tab) { _, _ in
-                    if !logs.dockExpanded { logs.dockExpanded = true }
-                }
-
-                HStack(spacing: 4) {
-                    TextField(L10n.tr(lang, en: "Filter (gear, app, text)", ja: "絞り込み（Gear・app・文字）", de: "Filter (Gerät, App, Text)"), text: $logs.query)
-                        .textFieldStyle(.roundedBorder)
-                        .controlSize(.small)
-                        .frame(width: 210)
-                    if !logs.query.isEmpty {
-                        Button("×") { logs.query = "" }
-                            .buttonStyle(.plain)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-                }
-
                 if logs.dockExpanded {
+                    Picker("", selection: $logs.tab) {
+                        ForEach(GearLogTab.allCases) { tab in
+                            Text(tab.title(in: lang)).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 190)
+                    .controlSize(.small)
+
+                    HStack(spacing: 4) {
+                        TextField(L10n.tr(lang, en: "Filter (gear, app, text)", ja: "絞り込み（Gear・app・文字）", de: "Filter (Gerät, App, Text)"), text: $logs.query)
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                            .frame(width: 210)
+                        if !logs.query.isEmpty {
+                            Button("×") { logs.query = "" }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                    }
+
                     if logs.tab == .flow {
                         Toggle(L10n.tr(lang, en: "Hide transport noise", ja: "通信ライブラリを隠す", de: "Bibliotheks-Logs ausblenden"), isOn: $logs.hideLibrary)
                             .toggleStyle(.checkbox)
@@ -1388,22 +1408,45 @@ struct MacCockpitView: View {
                                 .controlSize(.small)
                         }
                     }
-                }
 
-                Button {
-                    NSWorkspace.shared.open(BundledServer.logURL)
-                } label: {
-                    HStack(spacing: 4) {
-                        Icon.view(.fileText, size: 12)
-                        Text(L10n.tr(lang, en: "Log File", ja: "ログファイル", de: "Logdatei"))
+                    Button {
+                        NSWorkspace.shared.open(BundledServer.logURL)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Icon.view(.fileText, size: 12)
+                            Text(L10n.tr(lang, en: "Log File", ja: "ログファイル", de: "Logdatei"))
+                        }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!FileManager.default.fileExists(atPath: BundledServer.logURL.path))
+                } else {
+                    if let hb = snap.heartbeatLine {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Color.accentColor.opacity((supervisor.heartbeat?.seq ?? 0).isMultiple(of: 2) ? 0.45 : 0.95))
+                                .frame(width: 5, height: 5)
+                                .animation(.easeOut(duration: 0.35), value: supervisor.heartbeat?.seq ?? 0)
+                            Text(hb)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.white.opacity(0.45))
+                                .accessibilityIdentifier("home.heartbeat")
+                        }
+                    }
+
+                    Button {
+                        NSWorkspace.shared.open(BundledServer.logURL)
+                    } label: {
+                        Icon.view(.fileText, size: 12)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr(lang, en: "Open Log File", ja: "ログファイルを開く", de: "Logdatei öffnen"))
+                    .disabled(!FileManager.default.fileExists(atPath: BundledServer.logURL.path))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!FileManager.default.fileExists(atPath: BundledServer.logURL.path))
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, logs.dockExpanded ? 8 : 6)
 
             if logs.dockExpanded {
                 Divider().overlay(Color.white.opacity(0.08))
