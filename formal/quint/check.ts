@@ -55,6 +55,31 @@ const models: Model[] = [
       lnxCurrent: [],
     },
   },
+  {
+    file: "minilab_vm.qnt",
+    scenarios: 7,
+    invariants: [
+      "relativeEncoderNoAbsoluteJump",
+      "keyboardNeverFiresPad",
+      "memoryRecallKeepsSync",
+      "quiesceClearsHardware",
+      "allInvariants",
+    ],
+    failures: {
+      naive: [
+        "relativeEncoderNoAbsoluteJump",
+        "keyboardNeverFiresPad",
+        "memoryRecallKeepsSync",
+        "quiesceClearsHardware",
+        "allInvariants",
+      ],
+      ignoreRelativeMode: ["relativeEncoderNoAbsoluteJump", "allInvariants"],
+      mergePadAndKeyChannels: ["keyboardNeverFiresPad", "allInvariants"],
+      skipMemoryRecallResync: ["memoryRecallKeepsSync", "allInvariants"],
+      skipQuiesceFlush: ["quiesceClearsHardware", "allInvariants"],
+      minilabCurrent: [],
+    },
+  },
 ];
 
 function quint(label: string, args: string[]) {

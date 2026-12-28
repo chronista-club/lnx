@@ -7,11 +7,10 @@
 Lean は `lean-toolchain` で **4.36.0** に固定しています。elan が利用可能な環境で実行します。外部 Lake パッケージは不要です。
 
 ```sh
-cd formal/lean
-lean -DwarningAsError=true LnxCore.lean
+bun formal/lean/check.ts
 ```
 
-終了コード 0 に加えて、25 個の構造定理と 2 個の補助定理（`natEq_refl`, `natEq_succ_ne_self`）、計 **27 個すべての `#print axioms`** が `does not depend on any axioms` と報告することを確認します。`sorry`、追加の `axiom`、`Classical.choice`、`propext`、`Quot.sound` は証明に使いません。
+`check.ts` は `LnxCore.lean`（27 定理）と `MiniLabCore.lean`（17 定理）の計 **44 定理** に対し、18 禁止構文 default-deny プリフライト・`lean -DwarningAsError=true`・全 `#print axioms` 空公理（`does not depend on any axioms`）を一括検査します。`sorry`、追加の `axiom`、`Classical.choice`、`propext`、`Quot.sound` は証明に使いません。
 
 ## 証明している法則
 
@@ -45,3 +44,14 @@ lean -DwarningAsError=true LnxCore.lean
 | `word14_roundtrip` | `MaruInput` / `RotoInput` / `MaruProfile`: 上位 7bit × 下位 7bit の 14bit 表現は 2 バイトへのエンコードとデコードで完全に往復する |
 | `maru_consecutive_lo_preserves_hi` | `MaruInput::parse`: 上位 CC（CC 1 ノブ / CC 2 エンコーダ）が記憶された後、下位 CC（CC 33 / CC 34）が連続して届いても記憶された上位 7bit は破壊されず最新の 14bit 値を合成し続ける |
 | `keystage_disconnect_after_is_disconnect_and_idempotent` | `keystage::disconnect_after` / `keystage::is_disconnect`: 13 バイトの Keystage 接続フレーム `[F0 42 (40|ch) 00 01 69 model 02 00 00 6F 01 F7]` に対し、`disconnect_after` は常に `is_disconnect == true` な切断フレーム（12 バイト目 `0x00`）を返し、`ch` と `model` を保持し、再適用すると `none` になる |
+
+### `lnx-gear::minilab` (`MiniLabCore.lean`) — Arturia MiniLab mkII パッド LED 量子化・SysEx 安全性・Relative #1
+
+| 定理 | 内容・Rust との対応 |
+| --- | --- |
+| `colorByte_lt_128`, `colorByte_injective` | `MiniLabLedColor::to_sysex_byte`: 離散 8 色の SysEx 色コードはすべて `< 128` かつ単射 |
+| `padControlId_in_7bit_range`, `padControlId_injective` | `pad_control_id`: 16 パッド（Bank 1/2）の control ID は `0x70..=0x7F`（`< 128`）で単射 |
+| `encodePadLedSysex_length`, `encodePadLedSysex_valid_midi_sysex`, `encodePadLedSysex_injective` | `encode_minilab_pad_led_sysex`: 12 バイト SysEx（先頭 `0xF0`・末尾 `0xF7`・内部全バイト `< 128`・単射） |
+| `naiveRawBytePadSysex_violates_7bit` | 反例定理: 量子化せず 8-bit 値 (`255`) を流すと MIDI 1.0 7-bit SysEx 規約が破綻する |
+| `quantize_dark_below_floor_is_off`, `quantize_surjective` | `quantize_rgb_to_minilab`: 暗転閾値 (`peak < 24` → `Off`) と 8 色パレットの全射性 |
+| `decodeRelative1_center_is_zero`, `decodeRelative1_cw_ccw_ticks`, `applyRelativeStep_bounded`, `naiveAbsoluteMisread_causes_large_jump` | `MiniLabEncoderMode::Relative1`: 64 基準デコード・クランプ境界・Absolute 誤認による値飛び反例 |

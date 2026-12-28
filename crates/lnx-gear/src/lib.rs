@@ -9,6 +9,7 @@
 //! - [`roto_palette`] — ROTO-CONTROL の色パレット量子化
 //! - [`roto_serial`] — ROTO-CONTROL の USB Serial API フレーミング・setup 変換
 //! - [`keystage`] — KORG Keystage の接続モード解除フレーム
+//! - [`minilab`] — Arturia MiniLab mkII の純粋 Gear VM（入力正規化・Working Memory 学習・16 パッド差分 LED）
 
 pub mod catalog;
 pub mod gear_input;
@@ -16,6 +17,7 @@ pub mod gear_profile;
 pub mod keystage;
 pub mod l6max;
 pub mod midi_identify;
+pub mod minilab;
 pub mod roto_palette;
 pub mod roto_serial;
 

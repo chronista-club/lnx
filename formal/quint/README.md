@@ -37,3 +37,18 @@ bun formal/quint/check.ts
 | `skipDrainFence` | ok | ok | ng | ok | ng |
 | `reusableLeaseToken` | ok | ok | ok | ng | ng |
 | `lnxCurrent` | ok | ok | ok | ok | ok |
+
+---
+
+## `minilab_vm.qnt` — Arturia MiniLab mkII Gear VM (`crates/lnx-gear/src/minilab.rs`)
+
+`minilab_vm.qnt` は Arturia MiniLab mkII Gear VM における 4 つの設計規則（Relative エンコーダ尊重・ch 10 パッド / ch 1 鍵盤分離・メモリリコール時の再同期・`Quiesce` 全消灯）を比較 6 モード × 7 シナリオ（計 42 シナリオ）と 6 モード × 5 不変条件（計 30 不変条件チェック）で検査する。
+
+| モード | `relativeEncoderNoAbsoluteJump` | `keyboardNeverFiresPad` | `memoryRecallKeepsSync` | `quiesceClearsHardware` | `allInvariants` |
+|---|---|---|---|---|---|
+| `naive` | ng | ng | ng | ng | ng |
+| `ignoreRelativeMode` | ng | ok | ok | ok | ng |
+| `mergePadAndKeyChannels` | ok | ng | ok | ok | ng |
+| `skipMemoryRecallResync` | ok | ok | ng | ok | ng |
+| `skipQuiesceFlush` | ok | ok | ok | ng | ng |
+| `minilabCurrent` | ok | ok | ok | ok | ok |
