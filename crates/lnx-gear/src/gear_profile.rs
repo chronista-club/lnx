@@ -14,7 +14,9 @@
 
 /// RGB 色（各 0–255）。device 側の表現（パレット index / 固定 7 色など）への
 /// 量子化は各 impl の責務。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Rgb {
     pub r: u8,
     pub g: u8,
@@ -22,6 +24,8 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    pub const OFF: Self = Self { r: 0, g: 0, b: 0 };
+
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
     }
