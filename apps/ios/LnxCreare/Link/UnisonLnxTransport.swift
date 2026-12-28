@@ -3,13 +3,9 @@ import UnisonClient
 
 /// 実物 — club-unison の Swift client で QUIC をつなぐ
 struct UnisonLnxTransport: LnxTransport {
-    /// trust は LinkTrust が決める（localhost は skipVerify、LAN はペアリングした証明書に pin）
-    func connect(to target: LinkTarget, trust: TrustPolicy) async throws -> any LnxSession {
-        // ⚠️ 全部タイムアウトで包む — 応答が消えると await が永遠に固まる（Ladyland の実例）
-        // 期限や cancel のあとで遅れてつながったら、その接続は閉じる
-        let connection = try await withTimeout(seconds: 5, onLateSuccess: { await $0.disconnect() }) {
-            try await UnisonClient.connect(to: target.unisonEndpoint, trust: trust)
-        }
+    /// access は LinkTrust が決める（LAN はペアリングした証明書に pin し、トークンを提示する）
+    func connect(to target: LinkTarget, access: LinkAccess) async throws -> any LnxSession {
+        let connection = try await access.connect(to: target, seconds: 5)
         do {
             let session = try await withTimeout(seconds: 3) {
                 try await connection.openChannel(SessionChannel())

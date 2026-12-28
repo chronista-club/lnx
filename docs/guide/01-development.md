@@ -62,7 +62,7 @@ cargo run -p lnx-server -- --addr '[::]:12730' --name lnx-mac --no-mdns
 ```
 
 `mise run server:run` は、同じポート（`LNX_SERVER_ADDR`、既定 12730）で待ち受けている古い lnx-server を止めてから起動する。lnx-server 以外のプロセスがポートを握っていたら止めずに終わる。
-サーバは手元用（ペアリング）の待ち受けも `[::1]:12731` に立てる。Mac 版 lnx creare がここからペアリング URL を取って QR を出す。ターミナルに QR を出したいときは `--qr`。
+サーバは手元用（ペアリング）の待ち受けも `[::1]:12731` に立てる。Mac 版 lnx creare がここからペアリング URL を取って QR を出す。ターミナルに QR を出したいときは `--qr`。QR と URL は秘密（ペアリングトークン）を含むので、人に見せたりログに残したりしない。
 `--addr` / `--config` は環境変数 `LNX_SERVER_ADDR` / `LNX_SERVER_CONFIG` でも渡せる。名乗りの確認は `dns-sd -B _lnx._udp`。
 `--config` を渡さなければ、証明書と同じ置き場の `lnx-server.toml` を読む（無ければ名乗り `--name` か `lnx-<LocalHostName>` で作って保存する。名乗りは iPad の pin の鍵なので、この Mac で `--config` も `--name` も無しに一度立てると、以後の常駐の名乗りがそれで決まる）。
 この Mac を Mac 版の常駐へ移すとき、名乗りを今の `lnx-mac`（iPad の pin の鍵）のまま残すなら、先に `~/Library/Application Support/tech.anycreative.lnx-server/lnx-server.toml` に `name = "lnx-mac"` を置く（`crates/lnx-server/lnx-server.example.toml` を写せばよい）。置かずに立つと `lnx-<LocalHostName>` で作り、iPad は QR でペアリングし直しになる。
@@ -199,6 +199,7 @@ UDID は `xcrun devicectl list devices` で見る。「lnx を探しています
 | 端末名が合っているのに見つからない | 同名の端末が runtime ごとにある。`LNX_IOS_SIM` と `LNX_IOS_OS` の両方を指定する |
 | UI テストが skip される | LNX サーバが居ない。`mise run server:run` を立ててから `mise run ios:test` |
 | Hello の応答が decode できず timeout | `lnx.kdl` と `LnxProtocol.swift` がズレている。codegen は無いので手で揃える（design 01） |
+| iPhone / iPad が急にペアリング画面に戻る、ログに「ペアリングしていない接続を断る」が出る | トークンの無い頃（2026-12-29 より前）のペアリングか、サーバの `pairing-token` が作り直された。Mac 版の QR を読み直す。QR を読んでも戻るなら、アプリかサーバのどちらかが古い（design 01「クライアントの認証」） |
 | Bonjour で名乗らない | `--no-mdns` を付けていないか確認し、`dns-sd -B _lnx._udp` で見る。広告に失敗しても警告を出して続行する |
 | 同じ Mac の `dns-sd -L` / `-G` で、lo0 など一部の NIC にしか出ない | 同じ Mac の mDNSResponder は、どれか 1 つの NIC の答えが新しいうちは他の NIC で問い直さないので、キャッシュの見え方だけで欠けることがある。名乗っているかは別の端末（iPad など）か、`mise run server:ask` で NIC ごとに直接問って確かめる |
 | `server:ask` で IPv4 だけ、lo0 → en0 の順に「答えない」（IPv6 は答える） | 消えた IPv4 で multicast から抜けた巻き添え（design 01「事故のときログで何を見るか」の (b)。iPad の USB を抜いたときに出やすい）。サーバは 5 秒静かになってから自分で作り直す（ログに `mdns: Bonjour を作り直した`）。今すぐなら `kill -USR1 <pid>`、それでも戻らなければ「再起動」/ `server:restart` |

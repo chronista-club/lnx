@@ -76,9 +76,9 @@ final class ConsoleSessionModel {
     private func connectionLoop(target: LinkTarget?) async {
         while !Task.isCancelled {
             if !(await bridge.isConnected), let resolvedTarget = resolveQuicTarget(target) {
-                if case .connect(let trust) = LinkTrust.decide(for: resolvedTarget, pins: pins) {
+                if case .connect(let access) = LinkTrust.decide(for: resolvedTarget, pins: pins) {
                     do {
-                        try await bridge.connect(target: resolvedTarget, trust: trust) { [weak self] envelope in
+                        try await bridge.connect(target: resolvedTarget, access: access) { [weak self] envelope in
                             Task { @MainActor in
                                 self?.handleQuicEvent(envelope)
                             }

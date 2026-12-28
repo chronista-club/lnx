@@ -96,9 +96,12 @@ struct GetPairing: UnisonRequest {
     typealias Response = PairingInfo
 }
 
-/// lnx://pair?v=1&name=<name>&cert=<leaf DER の base64url、padding なし>
-struct PairingInfo: Decodable, Sendable, Equatable {
+/// url は lnx://pair?v=1&name=<name>&token=<ペアリングトークン>&cert=<leaf DER の base64url、padding なし>
+struct PairingInfo: Decodable, Sendable, Equatable, CustomStringConvertible {
     var url: String
     var name: String
     var cert: String
+
+    /// url は秘密を含むのでログに出さない
+    var description: String { "PairingInfo(\(name))" }
 }

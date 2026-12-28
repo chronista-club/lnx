@@ -11,15 +11,13 @@ actor UnisonFieldBridge {
 
     func connect(
         target: LinkTarget,
-        trust: TrustPolicy,
+        access: LinkAccess,
         onEvent: @escaping @Sendable (FieldWireEventEnvelope) -> Void,
         onDisconnected: @escaping @Sendable () -> Void
     ) async throws {
         await disconnect()
         let attemptGen = self.generation
-        let conn = try await withTimeout(seconds: 4, onLateSuccess: { await $0.disconnect() }) {
-            try await UnisonClient.connect(to: target.unisonEndpoint, trust: trust)
-        }
+        let conn = try await access.connect(to: target, seconds: 4)
         guard self.generation == attemptGen, !Task.isCancelled else {
             await conn.disconnect()
             throw CancellationError()
@@ -192,12 +190,12 @@ final class FieldSessionModel {
             if !(await bridge.isConnected) {
                 linkConnected = false
                 if let resolved = resolveQuicTarget(target),
-                   case .connect(let trust) = LinkTrust.decide(for: resolved, pins: pins)
+                   case .connect(let access) = LinkTrust.decide(for: resolved, pins: pins)
                 {
                     do {
                         try await bridge.connect(
                             target: resolved,
-                            trust: trust,
+                            access: access,
                             onEvent: { [weak self] ev in
                                 Task { @MainActor in
                                     guard let self, self.sessionGeneration == sessionGen else { return }

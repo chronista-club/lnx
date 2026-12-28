@@ -118,6 +118,33 @@ struct LinkSupervisorTests {
         #expect(await transport.trusts == [.pinned(Data([7]))])
     }
 
+    @Test("トークンの無い古いペアリングが断られたら、つなぎ直さず needsPairing で QR を待ち、読めばつながる")
+    func legacyPairingIsSentToPairing() async throws {
+        let transport = FakeTransport(requiredToken: "secret")
+        let pins = MemoryPinStore()
+        pins.save(Data([1]), for: "lnx-mac")
+        let supervisor = makeSupervisor(transport, pins: pins)
+        supervisor.start(target: .host("192.168.0.2", port: 12730, name: "lnx-mac"))
+        defer { supervisor.stop() }
+        try await eventually { supervisor.state == .needsPairing(serverName: "lnx-mac") }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(await transport.connectCount == 1)
+
+        supervisor.paired(PairingCode(serverName: "lnx-mac", certificate: Data([1]), token: "secret"))
+        try await eventually { supervisor.state == .connected(FakeSession.welcome) }
+        #expect(pins.token(for: "lnx-mac") == "secret")
+        #expect(await transport.accesses.last == LinkAccess(trust: .pinned(Data([1])), token: "secret"))
+    }
+
+    @Test("同じ機械のサーバに断られても、ペアリング画面にはせずつなぎ直す")
+    func localDaemonRefusalRetries() async throws {
+        let transport = FakeTransport(requiredToken: "secret")
+        let supervisor = makeSupervisor(transport)
+        supervisor.start(target: .localDaemon(port: 1))
+        defer { supervisor.stop() }
+        try await eventually { await transport.connectCount >= 3 }
+    }
+
     @Test("ペアリングし直すと、LAN の先は needsPairing に戻る")
     func requestPairingReturnsToPairing() async throws {
         let transport = FakeTransport()
@@ -512,22 +539,27 @@ struct LinkSupervisorTests {
 
 actor FakeTransport: LnxTransport {
     private(set) var connectCount = 0
-    /// connect ごとに渡された信頼方針
-    private(set) var trusts: [TrustPolicy] = []
+    /// connect ごとに渡された開き方
+    private(set) var accesses: [LinkAccess] = []
+    var trusts: [TrustPolicy] { accesses.map(\.trust) }
+    /// これを提示しない接続は断る（nil なら誰でも通す）
+    private let requiredToken: String?
     private var failuresLeft: Int
     private var sessions: [FakeSession] = []
 
     /// 名乗り（hello）の応答を止めておく栓。開けるまで hello は戻らない（cancel にも応じない）
     private let helloLatch: Latch?
 
-    init(failures: Int = 0, helloLatch: Latch? = nil) {
+    init(failures: Int = 0, helloLatch: Latch? = nil, requiredToken: String? = nil) {
+        self.requiredToken = requiredToken
         failuresLeft = failures
         self.helloLatch = helloLatch
     }
 
-    func connect(to target: LinkTarget, trust: TrustPolicy) async throws -> any LnxSession {
+    func connect(to target: LinkTarget, access: LinkAccess) async throws -> any LnxSession {
         connectCount += 1
-        trusts.append(trust)
+        accesses.append(access)
+        if let requiredToken, access.token != requiredToken { throw UnisonError.authenticationDenied }
         if failuresLeft > 0 {
             failuresLeft -= 1
             throw FakeError.unreachable

@@ -44,13 +44,11 @@ actor UnisonConsoleBridge {
 
     func connect(
         target: LinkTarget,
-        trust: TrustPolicy,
+        access: LinkAccess,
         onEvent: @escaping @Sendable (ConsoleWireEventEnvelope) -> Void
     ) async throws {
         await disconnect()
-        let conn = try await withTimeout(seconds: 4, onLateSuccess: { await $0.disconnect() }) {
-            try await UnisonClient.connect(to: target.unisonEndpoint, trust: trust)
-        }
+        let conn = try await access.connect(to: target, seconds: 4)
         do {
             let ch = try await withTimeout(seconds: 3) {
                 try await conn.openChannel(ConsoleChannel())
@@ -234,7 +232,7 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
                 do {
                     try await bridge.connect(
                         target: .localDaemon(port: LnxDefaults.port),
-                        trust: .skipVerify
+                        access: LinkAccess(trust: .skipVerify)
                     ) { [weak self] envelope in
                         Task { @MainActor in
                             await self?.handleConsoleEvent(envelope)

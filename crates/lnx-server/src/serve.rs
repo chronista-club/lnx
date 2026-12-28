@@ -6,13 +6,14 @@ use serde_json::json;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 use unison::network::channel::UnisonChannel;
+use unison::network::context::{ConnectionContext, Principal};
 use unison::network::{MessageType, NetworkError, ProtocolServer};
 
 use crate::config::ServerConfig;
 use crate::console::{ConsoleHub, serve_console};
 use crate::field_hub::{FieldHub, serve_field};
 use crate::heartbeat::{self, Heartbeat};
-use crate::identity::{ServerIdentity, pairing_url};
+use crate::identity::{PairingToken, ServerIdentity, pairing_url};
 use crate::registry::Registry;
 use crate::{LNX_KDL, LNX_LOCAL_KDL};
 
@@ -20,9 +21,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NAMESPACE: &str = "club.chronista.lnx";
 
 /// 設定から ProtocolServer を組む（registry は設定の一覧で初期化）
-pub async fn build(cfg: ServerConfig) -> Result<ProtocolServer, NetworkError> {
+pub async fn build(
+    cfg: ServerConfig,
+    token: &PairingToken,
+) -> Result<ProtocolServer, NetworkError> {
     let registry = Registry::new(cfg.servers.clone());
-    build_with(cfg, registry, Instant::now()).await
+    build_with(cfg, registry, Instant::now(), token).await
 }
 
 /// registry と起動時刻を外から渡す版（差し替えや試験用）
@@ -30,8 +34,9 @@ pub async fn build_with(
     cfg: ServerConfig,
     registry: Registry,
     started: Instant,
+    token: &PairingToken,
 ) -> Result<ProtocolServer, NetworkError> {
-    build_with_console(cfg, registry, ConsoleHub::in_memory(), started).await
+    build_with_console(cfg, registry, ConsoleHub::in_memory(), started, token).await
 }
 
 /// console hub も外から渡す版（実機 MIDI ミラーや統合テストと共有するため）
@@ -40,8 +45,17 @@ pub async fn build_with_console(
     registry: Registry,
     console: Arc<ConsoleHub>,
     started: Instant,
+    token: &PairingToken,
 ) -> Result<ProtocolServer, NetworkError> {
-    build_with_console_and_field(cfg, registry, console, FieldHub::in_memory(), started).await
+    build_with_console_and_field(
+        cfg,
+        registry,
+        console,
+        FieldHub::in_memory(),
+        started,
+        token,
+    )
+    .await
 }
 
 /// console hub と field hub の両方を外から渡す版
@@ -51,40 +65,86 @@ pub async fn build_with_console_and_field(
     console: Arc<ConsoleHub>,
     field: Arc<FieldHub>,
     started: Instant,
+    token: &PairingToken,
 ) -> Result<ProtocolServer, NetworkError> {
     let server = ProtocolServer::with_identity(&cfg.name, VERSION, NAMESPACE);
     server.enable_discovery(LNX_KDL).await?;
+    let expected = token.clone();
+    server
+        .enable_auth(move |credential: Vec<u8>| {
+            let paired = expected.matches(&credential);
+            async move { paired.then(|| Arc::new(PairedClient) as Principal) }
+        })
+        .await;
 
     let name = cfg.name.clone();
-    server
-        .register_channel("session", move |_ctx, stream| {
-            let name = name.clone();
-            async move { serve_session(name, started, Arc::new(UnisonChannel::new(stream))).await }
-        })
-        .await;
-
-    server
-        .register_channel("registry", move |_ctx, stream| {
-            let registry = registry.clone();
-            async move { serve_registry(registry, Arc::new(UnisonChannel::new(stream))).await }
-        })
-        .await;
-
-    server
-        .register_channel("console", move |_ctx, stream| {
-            let console = console.clone();
-            async move { serve_console(console, Arc::new(UnisonChannel::new(stream))).await }
-        })
-        .await;
-
-    server
-        .register_channel("field", move |_ctx, stream| {
-            let field = field.clone();
-            async move { serve_field(field, Arc::new(UnisonChannel::new(stream))).await }
-        })
-        .await;
+    register_paired(&server, "session", move |channel| {
+        serve_session(name.clone(), started, channel)
+    })
+    .await;
+    register_paired(&server, "registry", move |channel| {
+        serve_registry(registry.clone(), channel)
+    })
+    .await;
+    register_paired(&server, "console", move |channel| {
+        serve_console(console.clone(), channel)
+    })
+    .await;
+    register_paired(&server, "field", move |channel| {
+        serve_field(field.clone(), channel)
+    })
+    .await;
 
     Ok(server)
+}
+
+/// ペアリングトークンを提示した接続の印（`ConnectionContext::principal`）
+struct PairedClient;
+
+/// 未認証の channel に理由を返すまで待つ長さ
+const REFUSAL_WAIT: Duration = Duration::from_secs(5);
+
+/// LAN の待ち受けに channel を足す。ペアリングトークンを提示した接続だけを `handler` へ渡す。
+/// LAN 側の channel は必ずここを通す（`ProtocolServer::register_channel` を直に呼ばない）
+async fn register_paired<F, Fut>(server: &ProtocolServer, name: &'static str, handler: F)
+where
+    F: Fn(Arc<UnisonChannel>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), NetworkError>> + Send + 'static,
+{
+    let handler = Arc::new(handler);
+    server
+        .register_channel(name, move |ctx, stream| {
+            let handler = Arc::clone(&handler);
+            async move {
+                let channel = Arc::new(UnisonChannel::new(stream));
+                if ctx.principal().await.is_none() {
+                    return refuse(name, &ctx, &channel).await;
+                }
+                handler(channel).await
+            }
+        })
+        .await;
+}
+
+/// 未認証の channel を断る。最初の要求にだけ `unauthenticated` を返して閉じる
+/// （黙って閉じると、アプリは切断と見分けられず、ペアリングし直しへ案内できない）
+async fn refuse(
+    name: &str,
+    ctx: &ConnectionContext,
+    channel: &UnisonChannel,
+) -> Result<(), NetworkError> {
+    let peer = ctx
+        .remote_address()
+        .await
+        .map_or_else(|| "?".to_string(), |addr| addr.to_string());
+    warn!("{name}: ペアリングしていない接続を断る（{peer}）");
+    if let Ok(Ok(msg)) = tokio::time::timeout(REFUSAL_WAIT, channel.recv()).await
+        && msg.msg_type == MessageType::Request
+    {
+        let error = json!({ "code": "unauthenticated", "message": "pairing token required" });
+        channel.send_error(msg.id, &msg.method, &error).await?;
+    }
+    channel.close().await
 }
 
 fn now_ms() -> u64 {
@@ -213,7 +273,7 @@ const _: Duration = heartbeat::PERIOD;
 pub async fn build_local(name: &str, id: &ServerIdentity) -> Result<ProtocolServer, NetworkError> {
     let server = ProtocolServer::with_identity(name, VERSION, "club.chronista.lnx.local");
     server.enable_discovery(LNX_LOCAL_KDL).await?;
-    let url = pairing_url(name, id.cert_der());
+    let url = pairing_url(name, id.cert_der(), id.pairing_token());
     let cert = url.rsplit("cert=").next().unwrap_or_default().to_string();
     let info = json!({ "url": url, "name": name, "cert": cert });
     server

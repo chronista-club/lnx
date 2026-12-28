@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lnx_server::config::ServerConfig;
+use lnx_server::identity::PairingToken;
 use lnx_server::serve;
 use serde_json::{Value, json};
 use unison::network::quic::QuicClient;
@@ -22,14 +23,18 @@ const CONFIG: &str = r##"
 #[tokio::test]
 async fn 窓を開けると名乗りと心拍が来て一覧が引ける() {
     let cfg = ServerConfig::from_toml(CONFIG).unwrap();
-    let server = serve::build(cfg).await.unwrap();
+    let token = PairingToken::generate().unwrap();
+    let server = serve::build(cfg, &token).await.unwrap();
     // 待ち受けは空きポートで。cert は既定の dev_localhost（自己署名）
     let handle = Arc::new(server).listener("[::1]:0").spawn().await.unwrap();
     let addr = handle.local_addr();
 
     // dev_localhost の自己署名を受け入れるクライアント（試験と開発専用）
     let client = ProtocolClient::new(QuicClient::insecure_localhost().unwrap());
-    client.connect(&addr.to_string()).await.unwrap();
+    client
+        .connect_with_credential(&addr.to_string(), token.expose().as_bytes())
+        .await
+        .unwrap();
 
     // session: Hello → Welcome
     let session = client.open_channel("session").await.unwrap();
@@ -72,7 +77,7 @@ async fn 保存した証明書に_pin_したクライアントがつながる() 
     let _ = std::fs::remove_dir_all(&dir);
     let id = ServerIdentity::load_or_create(&dir).unwrap();
 
-    let server = serve::build(ServerConfig::from_toml(CONFIG).unwrap())
+    let server = serve::build(ServerConfig::from_toml(CONFIG).unwrap(), id.pairing_token())
         .await
         .unwrap();
     let handle = Arc::new(server)
@@ -89,7 +94,10 @@ async fn 保存した証明書に_pin_したクライアントがつながる() 
         .unwrap();
     let client = ProtocolClient::new(transport);
     client
-        .connect(&handle.local_addr().to_string())
+        .connect_with_credential(
+            &handle.local_addr().to_string(),
+            id.pairing_token().expose().as_bytes(),
+        )
         .await
         .unwrap();
     let session = client.open_channel("session").await.unwrap();

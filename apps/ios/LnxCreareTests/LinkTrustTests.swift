@@ -11,7 +11,7 @@ struct LinkTrustTests {
     @Test("同じ機械（localhost）は skipVerify")
     func localDaemon() {
         let pins = MemoryPinStore()
-        #expect(LinkTrust.decide(for: .localDaemon(port: 1), pins: pins) == .connect(.skipVerify))
+        #expect(LinkTrust.decide(for: .localDaemon(port: 1), pins: pins) == .connect(LinkAccess(trust: .skipVerify)))
     }
 
     @Test("ペアリング済みの LAN サーバはその証明書に pin")
@@ -19,7 +19,15 @@ struct LinkTrustTests {
         let pins = MemoryPinStore()
         pins.save(der, for: "lnx-mac")
         let target = LinkTarget.host("192.168.0.2", port: 12730, name: "lnx-mac")
-        #expect(LinkTrust.decide(for: target, pins: pins) == .connect(.pinned(der)))
+        #expect(LinkTrust.decide(for: target, pins: pins) == .connect(LinkAccess(trust: .pinned(der))))
+    }
+
+    @Test("トークンごとペアリングしたサーバには、それを提示する")
+    func pairedHostWithToken() {
+        let pins = MemoryPinStore()
+        pins.save(der, token: "secret", for: "lnx-mac")
+        let target = LinkTarget.host("192.168.0.2", port: 12730, name: "lnx-mac")
+        #expect(LinkTrust.decide(for: target, pins: pins) == .connect(LinkAccess(trust: .pinned(der), token: "secret")))
     }
 
     @Test("ペアリングしていない LAN サーバにはつながず、ペアリングを求める")

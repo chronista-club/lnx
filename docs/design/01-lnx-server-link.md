@@ -46,7 +46,7 @@ graph LR
 | サーバの場所 | **Mac** | 「別に今ラズパイいらないね。ここのサーバで良いわ」 |
 | iPad 側の接続 | **club-unison の Swift client**（Rust / UniFFI は使わない） | SDK があり配布実績もある。Rust コアは音の段で |
 | 再接続 | **アプリが持つ**（Unison の client は意図的に auto-reconnect しない） | 倍々の間（0.5 秒 → 上限 10 秒）。心拍が止まったら切れたとみなす |
-| 信頼 | サーバは保存した自己署名（起動ごとに作り直さない）。アプリは同じ機械（localhost）なら `skipVerify`、LAN のサーバは **QR でペアリング**した leaf 証明書に `TrustPolicy.pinned` | TOFU（初回を信頼）は club-unison に証明書を取り出す口が無い。ビルド時の同梱はサーバが増えると破綻する（裁定 2026-11-04、`mem_1Cgghdxbp4bGRPyQccDFDn`） |
+| 信頼 | サーバは保存した自己署名（起動ごとに作り直さない）。アプリは同じ機械（localhost）なら手元用の口 `[::1]:12731` で得た証明書に pin し（得られなければ `skipVerify`）、LAN のサーバは **QR でペアリング**した leaf 証明書に `TrustPolicy.pinned` | TOFU（初回を信頼）は club-unison に証明書を取り出す口が無い。ビルド時の同梱はサーバが増えると破綻する（裁定 2026-11-04、`mem_1Cgghdxbp4bGRPyQccDFDn`） |
 | 経路が変わったとき | Bonjour の結果が変わるたび、広告中の先を**全部解き直す**（解けている先も）。LAN の先へのつなぎ直しが 2 回続けて失敗したら、Finder に解き直しを頼む（`needsFreshAddress` → `refresh()`、3 秒に一度まで）。前のアドレスは新しいのが解けるまで残す。今の先は名前で照合する（アドレスが変わっても別のサーバへ飛ばない）。つながっていて健全な間は、同じサーバ（名前）の別アドレスには張り替えない（`shouldSwitch`）。張り替えるのはつなぎ直しに入ってから。Wi-Fi と USB の両方があると、解き直すたびに解けるアドレスが入れ替わり、つながったまま経路を 4 秒で 2 回行き来した（2026-11-23） | iPad の USB を抜いたら、Bonjour の名前は残ったまま USB 側のアドレスだけが消え、アプリは消えたアドレスに 21 回つなぎ続けた（2026-11-23 の実機） |
 | 音 | この区切りでは出さない | lnx-engine の接続は次 |
 
@@ -69,8 +69,10 @@ Swift 側の写しは `apps/ios/LnxCreare/Link/LnxProtocol.swift`（codegen は�
 ### ペアリングの QR（サーバ → アプリ）
 
 ```
-lnx://pair?v=1&name=<サーバ名>&cert=<leaf 証明書 DER の base64url、padding なし>
+lnx://pair?v=1&name=<サーバ名>&token=<ペアリングトークン>&cert=<leaf 証明書 DER の base64url、padding なし>
 ```
+
+- `token` はサーバに提示する秘密（256 bit の base64url、43 文字）。URL と QR は秘密として扱う（下の「クライアントの認証」）。トークンの無い頃のサーバの URL には無く、アプリはそれも読む
 
 - `name` はサーバの名乗り（`cfg.name`、例 `lnx-mac`）で、Bonjour の TXT の `name` と同じ値。アプリは Keychain（service `tech.anycreative.lnx.pin`、account = name）に DER を置き、Bonjour で見つけた先の TXT の `name` で引く（TXT に無い古いサーバはインスタンス名）
 - club-unison Swift の `pinned` は leaf DER の**バイト一致だけ**を見る（hostname / SAN は見ない）。だからサーバは証明書を**作り直してはいけない**（作り直すと pin が外れ、アプリは「ペアリングし直す」まで回り続ける）
@@ -84,16 +86,36 @@ lnx://pair?v=1&name=<サーバ名>&cert=<leaf 証明書 DER の base64url、padd
 Swift の channel meta は **1 channel に 1 つの Event 型**しか持てない（`StreamChannelMeta.Event`）。
 だから registry の変化は「現れた / 消えた」の 2 種類ではなく、snapshot 1 種類にした。
 
+### クライアントの認証（ペアリングトークン）
+
+証明書の pin はアプリがサーバを確かめるためのもの。証明書は TLS で誰にでも見えるので、サーバがアプリを確かめる役には立たない。
+そこで `[::]:12730` は、ペアリングトークンを提示した接続だけに応える（F-06、2026-12-29）。
+
+- **作る・置く**: 最初の起動で OS の乱数から 256 bit を作り、証明書と同じ置き場の `pairing-token` に 0600 で置いて使い続ける（`identity::PairingToken`）。証明書だけの置き場には足すだけで、証明書は変えない
+- **配る**: ペアリング URL だけ。同じ Mac のアプリは `[::1]:12731` の `pairing.Get`、iPhone / iPad は QR で受け取る。常駐のログには URL を出さない（端末での起動と `--qr` では出す）
+- **隠す**: トークンを持つ型（Rust の `PairingToken`、Swift の `PairingCode` / `LinkAccess` / `PairingInfo` / `PairingOffer`）は、文字列にしても中身を出さない
+- **提示する**: アプリはつないだ直後、channel を開く前に `unison.auth` の `Authenticate` へ token の UTF-8 をそのまま渡す（`LinkAccess.connect`。アプリの本体への接続はすべてここを通る）。同じ機械のサーバには、手元用の口で得た証明書に pin してから渡す
+- **確かめる**: サーバは定数時間で比べる。`session` / `registry` / `console` / `field` は `serve::register_paired` で登録し、認証していない接続の要求には error `{"code":"unauthenticated"}` を返して閉じる。event も流さない
+- **古いペアリング**: トークンの無い pin（この版より前の QR）でつなぐと断られる。アプリはつなぎ直しを続けずにペアリング画面を出すので、QR を一度読み直す。証明書は公開なので、証明書だけのペアリングを通す抜け道は作れない
+- **版の組み合わせ**: 新しいアプリは古いサーバにもつながる（URL に token が無ければ提示しない。認証の口が無ければ提示を省く）。古いアプリは新しいサーバにつながらない（アプリの更新が要る）
+- **取り消す**: `pairing-token` を消してサーバを立て直すと作り直され、すべての端末がペアリングし直しになる。端末ごとの取り消しは無い
+
+守らないもの（分かって残している）:
+
+- **同じ Mac のほかのプロセス。** `[::1]:12731` はループバックなら誰にでもトークンを渡す（App Sandbox の中でもネットワークの許可があれば届く）。守りの線は LAN との境目
+- **ペアリング済みの端末どうしの権限の差。** `RegisterAgent` や `ControlDaemon` も、ペアリング済みの端末ならどれでも使える
+- **BLE の中継**（design 05）。署名の鍵は証明書の DER から作っていて、証明書は LAN で誰にでも見える。トークン由来の鍵へ替えるのは別の作業
+
 ## Implementation
 
 ### サーバ（Rust、`crates/lnx-server`）
 
-- `serve::build(cfg)` が `ProtocolServer` を組む。`with_identity(name, VERSION, "club.chronista.lnx")` → `enable_discovery(LNX_KDL)` → `register_channel("session" | "registry")`
+- `serve::build(cfg, &token)` が `ProtocolServer` を組む。`with_identity(name, VERSION, "club.chronista.lnx")` → `enable_discovery(LNX_KDL)` → `enable_auth`（ペアリングトークン）→ `register_paired("session" | "registry" | "console" | "field")`
 - `serve_session`: `Hello` で Welcome を返し、心拍タスクを 1 本起こす（多重 Hello では張り直さない）。`recv` が閉じたら心拍を止める
 - `serve_registry`: `List` で `Registry::snapshot()`、`watch` の変化を `RegistryChanged` で押し出す
 - `Registry` は `tokio::sync::watch` の `Sender` を正本に持つ（`send_replace` で購読者ゼロでも更新できる）
 - `Advertiser`（mdns-sd）が `_lnx._udp` を広告する。広告は手元用と本体の両方の待ち受けを bind できてから始める（確保できずに落ちるプロセスに、goodbye で本物の記録を消させない。試験は `tests/startup.rs`）。TXT に `name`（名乗り = QR の name）と `version` と `protocol=unison`。Bonjour のインスタンス名は同名が二つあると「lnx-mac (2)」に改名されるので、アプリは pin の鍵に TXT の `name` を使う
-- 待ち受けは `[::]:12730`（UDP / QUIC、dual stack）。cert は `identity::ServerIdentity` が一度だけ作って保存した自己署名（`--state-dir` / `LNX_SERVER_STATE`、既定は `~/Library/Application Support/tech.anycreative.lnx-server` の `cert.pem` と `key.pem`、鍵は 0600）。起動時にペアリング用の QR と URL（`lnx://pair?v=1&name=<名乗り>&cert=<leaf DER の base64url、padding なし>`）を出す（QR は `--qr` のときだけ。ふだんは Mac 版が窓に出す）。`--no-mdns` / `--name` / `--config` / `--log-file` / `LNX_SERVER_ADDR`
+- 待ち受けは `[::]:12730`（UDP / QUIC、dual stack）。cert は `identity::ServerIdentity` が一度だけ作って保存した自己署名（`--state-dir` / `LNX_SERVER_STATE`、既定は `~/Library/Application Support/tech.anycreative.lnx-server` の `cert.pem` と `key.pem`、鍵は 0600）。起動時にペアリング用の QR と URL（`lnx://pair?v=1&name=<名乗り>&token=<トークン>&cert=<leaf DER の base64url、padding なし>`）を端末に出す（QR は `--qr` のときだけ。ふだんは Mac 版が窓に出す。秘密を含むので常駐のログには出さない）。`--no-mdns` / `--name` / `--config` / `--log-file` / `LNX_SERVER_ADDR`
 - 止め方: SIGTERM（launchd の `bootout` / `kickstart -k`）と SIGINT（Ctrl-C）を main の最初で受け、待ち受けを畳んで抜ける。
   `Advertiser` の drop は goodbye（TTL 0）の取り下げを最大 1 秒待ち、mdns-sd が +120ms に予約する再送が出るまで 200ms 置いてから、
   daemon の停止をまた最大 1 秒待つ（待たずにプロセスが抜けると送られず、幽霊が残る。shutdown は再送の予約を捨てる）。
@@ -125,7 +147,7 @@ Swift の channel meta は **1 channel に 1 つの Event 型**しか持てな�
   名乗り（`--name` があればそれ、無ければ `lnx-<LocalHostName を小文字に>`）・既知サーバ無しで作って保存する（`ServerConfig::load_or_create`。同じ置き場の一時ファイルに書いてから hard link で無いときだけ置くので、書きかけの空ファイルは残らず、同時に立ち上がっても取り合わない。読むときは `name` が無ければ止まる）。
   名乗りは iPad が pin を引く鍵なので、証明書と同じく一度決めたら使い続ける（`lnx` 固定だと LAN に 2 台あると改名でぶつかる）
 - ログの置き場: `--log-file <path>`（`LNX_SERVER_LOG`）は先頭の `~/` を自分で展開し、stdout / stderr をそのファイル（追記）へ dup2 で向ける。
-  tracing を始める前に向けるので、ペアリング URL の行も panic も入り、色は付かない。SMAppService の plist は `~` を展開せず
+  tracing を始める前に向けるので、最初の行も panic も入り、色は付かない（ペアリング URL は秘密を含むので出さない）。SMAppService の plist は `~` を展開せず
   StandardOutPath に家のパスを書けないための口（試験は `tests/startup.rs`）
 - Mac 版 lnx creare（メニューバー）が lnx-server を同梱し、SMAppService で同じラベル `tech.anycreative.lnx-server` を載せる（mac lane）。
   launchd は同じラベルを二つ載せないので、`server:install` の LaunchAgent とは二重に立たない。`server:*` のタスクは
@@ -147,7 +169,7 @@ Swift の channel meta は **1 channel に 1 つの Event 型**しか持てな�
 
 - `LnxTransport` / `LnxSession` が接続の抽象。実物は `UnisonLnxTransport`（connect / openChannel / request を**すべて timeout で包む**）、テストは `FakeTransport`
 - `withTimeout`（`Link/Timeout.swift`）: 各呼び出しに短い期限を付ける（connect 5 秒、openChannel / hello / List 3 秒。club-unison 2.3.0 の既定は request 30 秒・openChannel 5 秒で、心拍の見張りには長い）。処理と期限を構造化しない Task で競わせ、先に終わった方で一度だけ戻る。外からの cancel でもすぐ戻る。遅れて成功した値は `onLateSuccess` へ（connect は接続を閉じる）。club-unison 2.2 までは待ちが cancel に応じず、`withThrowingTaskGroup` だと期限で戻れなかったのがこの形の由来
-- `LinkTrust.decide(target, pins)`: localhost は `.connect(.skipVerify)`、ペアリング済みの LAN は `.connect(.pinned(der))`、未ペアリングは `.needsPairing(name)`。`PinStore` の実物は `CachedPinStore.shared`（Keychain の上の cache をアプリ全体で 1 つ。画面が 0.5 秒ごとに pin の有無を見るので、Keychain は名前ごとに一度だけ読む。窓ごとに作ると解除・ペアリングが他の窓に届かない）、テストは `MemoryPinStore`
+- `LinkTrust.decide(target, pins)`: localhost は `.connect(LinkAccess(trust: .skipVerify))`（つなぐときに `LinkAccess.resolved` が手元用の口で得た証明書とトークンに置き換える）、ペアリング済みの LAN は `.connect(LinkAccess(trust: .pinned(der), token:))`、未ペアリングは `.needsPairing(name)`。`PinStore` の実物は `CachedPinStore.shared`（Keychain の上の cache をアプリ全体で 1 つ。画面が 0.5 秒ごとに pin の有無を見るので、Keychain は名前ごとに一度だけ読む。窓ごとに作ると解除・ペアリングが他の窓に届かない）、テストは `MemoryPinStore`
 - `LinkSupervisor`（`@MainActor @Observable`）: `idle → connecting(attempt) → connected(Welcome) → reconnecting(attempt, delay)`。
   未ペアリングの LAN の先では `needsPairing(serverName)` で止まり、つながない。`paired(code)` で pin を残してつなぎ直す。
   `requestPairing()` は再接続中の画面の「ペアリングし直す」から呼ぶ（LAN の先だけ）。前の pin が残っていれば `cancelPairing()` で戻れる。
@@ -207,7 +229,9 @@ mise run ios:run         # ビルド → シミュレータへインストール
 
 ## やってはいけない
 
-- **手元用の listener を `[::]` や LAN のアドレスに bind しない。** ペアリング URL（= pin する証明書）を誰にでも渡すことになる。`serve::loopback_only` が起動時に断る
+- **手元用の listener を `[::]` や LAN のアドレスに bind しない。** ペアリング URL（= 本体を使える秘密）を誰にでも渡すことになる。`serve::loopback_only` が起動時に断る
+- **`[::]:12730` に channel を足すとき、`register_channel` を直に呼ばない。** 認証の無い口が LAN に開く。`serve::register_paired` を使い、`tests/auth.rs` の一覧に要求を足す
+- **ペアリング URL やトークンをログに出さない。** `PairingToken` の Debug は中身を隠すが、`expose()` した文字列は隠れない
 
 - **request を timeout なしで await しない。** 応答が消えると永遠に固まり、再接続も起きない（Ladyland の fieldd で踏んだ実例）
 - **`withTaskGroup` の `addTask` に `@MainActor` 付きの閉包を渡さない。** Swift 6.4 の isolation checker が「解けない」と言って止まる。子は nonisolated にし、状態の更新だけ `@MainActor` のメソッドへ渡す
@@ -265,6 +289,7 @@ mise run ios:run         # ビルド → シミュレータへインストール
 
 ## Status log
 
+- 2026-12-29: `[::]:12730` にペアリングトークンの認証を付けた（監査 F-06、`mem_1CiUUHEZ4WeQCHghC2cXZ3`）。この版の前にペアリングした iPhone / iPad は、アプリを更新して QR を一度読み直す
 - 2026-11-24: 画面と [link] の足跡の「心拍」を「heartbeat」に（mako の依頼「馴染みがある単語で」）。識別子（KDL の `Heartbeat` 等）はそのまま
 - 2026-11-24: A の作り直しを、USB を抜いたときにも本番で確かめた（「関連 / 未決」）。差したとき（11/23）と合わせて、A の実機確認は済み
 - 2026-11-23: iPad 実機（Wi-Fi と USB の両方）で、USB を差したことによる常駐の作り直し（A）の名乗り直しを受けて、つながったまま en0 → bridge100 → en0 と張り替えた。つながっている間は同じサーバの別アドレスに張り替えないようにした。張り替えのたびに前の接続はきちんと閉じ、サーバ側の UDP は増えなかった（club-unison 2.3.0 の close は iOS でも効いている）

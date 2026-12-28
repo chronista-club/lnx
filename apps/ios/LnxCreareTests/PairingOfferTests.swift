@@ -6,7 +6,7 @@ import Testing
 /// Mac 版が出すペアリングの QR — 手元の LNX から URL を取り、QR にする
 @Suite("PairingOffer")
 struct PairingOfferTests {
-    let url = "lnx://pair?v=1&name=lnx-mac&cert=\(PairingCodeTests.certText)"
+    let url = "lnx://pair?v=1&name=lnx-mac&token=\(PairingCodeTests.token)&cert=\(PairingCodeTests.certText)"
 
     @Test("取った URL を確かめ、QR にする")
     func loads() async throws {

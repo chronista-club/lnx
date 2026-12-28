@@ -9,7 +9,8 @@ protocol "lnx-local" version="0.1.0" {
         // ペアリング用の URL と、その中身
         request "Get" description="Pairing URL for this server (loopback only)." {
             returns "PairingInfo" {
-                // lnx://pair?v=1&name=<name>&cert=<leaf DER base64url no-pad>
+                // lnx://pair?v=1&name=<name>&token=<pairing token>&cert=<leaf DER base64url no-pad>
+                // token は秘密。本体（:12730）の unison.auth に UTF-8 のまま提示する
                 field "url" type="string" required=#true
                 field "name" type="string" required=#true
                 // leaf 証明書 DER の base64url（padding なし）

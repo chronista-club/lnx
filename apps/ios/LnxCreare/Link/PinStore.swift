@@ -2,19 +2,25 @@ import Foundation
 import Security
 import Synchronization
 
-/// サーバ名ごとの pin（leaf 証明書 DER）の置き場
+/// サーバ名ごとの pin（leaf 証明書 DER）と、そのサーバに提示するペアリングトークンの置き場
 protocol PinStore: Sendable {
     func certificate(for serverName: String) -> Data?
-    func save(_ certificate: Data, for serverName: String)
+    /// トークンの無い頃にペアリングした pin には無い
+    func token(for serverName: String) -> String?
+    /// 証明書とトークンは組で置き換える（token が nil なら、前のトークンは消す）
+    func save(_ certificate: Data, token: String?, for serverName: String)
     func remove(for serverName: String)
 }
 
 /// 試験用。プロセスが終われば消える
 final class MemoryPinStore: PinStore {
-    private let pins = Mutex<[String: Data]>([:])
+    private let pins = Mutex<[String: (certificate: Data, token: String?)]>([:])
 
-    func certificate(for serverName: String) -> Data? { pins.withLock { $0[serverName] } }
-    func save(_ certificate: Data, for serverName: String) { pins.withLock { $0[serverName] = certificate } }
+    func certificate(for serverName: String) -> Data? { pins.withLock { $0[serverName]?.certificate } }
+    func token(for serverName: String) -> String? { pins.withLock { $0[serverName]?.token } }
+    func save(_ certificate: Data, token: String?, for serverName: String) {
+        pins.withLock { $0[serverName] = (certificate, token) }
+    }
     func remove(for serverName: String) { _ = pins.withLock { $0.removeValue(forKey: serverName) } }
 }
 
@@ -25,36 +31,72 @@ final class CachedPinStore: PinStore {
     static let shared = CachedPinStore(KeychainPinStore())
 
     private let base: any PinStore
-    private let cache = Mutex<[String: Data?]>([:])
+    private struct Cache {
+        var certificates: [String: Data?] = [:]
+        var tokens: [String: String?] = [:]
+    }
+    private let cache = Mutex(Cache())
 
     init(_ base: any PinStore) {
         self.base = base
     }
 
     func certificate(for serverName: String) -> Data? {
-        if let hit = cache.withLock({ $0[serverName] }) { return hit }
+        if let hit = cache.withLock({ $0.certificates[serverName] }) { return hit }
         let read = base.certificate(for: serverName)
-        cache.withLock { $0[serverName] = .some(read) }
+        cache.withLock { $0.certificates[serverName] = .some(read) }
         return read
     }
 
-    func save(_ certificate: Data, for serverName: String) {
-        base.save(certificate, for: serverName)
-        cache.withLock { $0[serverName] = .some(certificate) }
+    func token(for serverName: String) -> String? {
+        if let hit = cache.withLock({ $0.tokens[serverName] }) { return hit }
+        let read = base.token(for: serverName)
+        cache.withLock { $0.tokens[serverName] = .some(read) }
+        return read
+    }
+
+    func save(_ certificate: Data, token: String?, for serverName: String) {
+        base.save(certificate, token: token, for: serverName)
+        cache.withLock {
+            $0.certificates[serverName] = .some(certificate)
+            $0.tokens[serverName] = .some(token)
+        }
     }
 
     func remove(for serverName: String) {
         base.remove(for: serverName)
-        cache.withLock { $0[serverName] = .some(nil) }
+        cache.withLock {
+            $0.certificates[serverName] = .some(nil)
+            $0.tokens[serverName] = .some(nil)
+        }
     }
 }
 
-/// 実物。Keychain の generic password（service 固定、account = サーバ名）
+/// 実物。Keychain の generic password（service 固定、account = サーバ名）。
+/// トークンは別の項目に置く（証明書だけの古い項目をそのまま読める）
 struct KeychainPinStore: PinStore {
     var service = "tech.anycreative.lnx.pin"
+    private var tokenService: String { service + ".token" }
 
-    func certificate(for serverName: String) -> Data? {
-        var query = baseQuery(serverName)
+    func certificate(for serverName: String) -> Data? { read(service, serverName) }
+
+    func token(for serverName: String) -> String? {
+        read(tokenService, serverName).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func save(_ certificate: Data, token: String?, for serverName: String) {
+        remove(for: serverName)
+        add(certificate, service, serverName)
+        if let token { add(Data(token.utf8), tokenService, serverName) }
+    }
+
+    func remove(for serverName: String) {
+        SecItemDelete(baseQuery(service, serverName) as CFDictionary)
+        SecItemDelete(baseQuery(tokenService, serverName) as CFDictionary)
+    }
+
+    private func read(_ service: String, _ serverName: String) -> Data? {
+        var query = baseQuery(service, serverName)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -62,20 +104,15 @@ struct KeychainPinStore: PinStore {
         return result as? Data
     }
 
-    func save(_ certificate: Data, for serverName: String) {
-        remove(for: serverName)
-        var item = baseQuery(serverName)
-        item[kSecValueData as String] = certificate
+    private func add(_ value: Data, _ service: String, _ serverName: String) {
+        var item = baseQuery(service, serverName)
+        item[kSecValueData as String] = value
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         let status = SecItemAdd(item as CFDictionary, nil)
-        if status != errSecSuccess { LinkLog.note("pin を保存できない: \(serverName) OSStatus \(status)") }
+        if status != errSecSuccess { LinkLog.note("\(service) を保存できない: \(serverName) OSStatus \(status)") }
     }
 
-    func remove(for serverName: String) {
-        SecItemDelete(baseQuery(serverName) as CFDictionary)
-    }
-
-    private func baseQuery(_ serverName: String) -> [String: Any] {
+    private func baseQuery(_ service: String, _ serverName: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

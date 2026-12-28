@@ -58,6 +58,8 @@ flowchart LR
 - **他アプリ（DAW や Ladyland 等）が `l6max` を `Active` lease している最中に `ConsoleHub` から MIDI を混入させない**: `Runtime` の `Broker` 上で他セッションが `Active` lease を持つ間は Console からの直接送出を抑止して競合を防ぐ。
 - **未認証の BLE パケットを実行しない**: `SHA-256(server_cert_der)` による `HMAC-SHA256` と timestamp / nonce 検査を通過したフレームのみ受理する。
 
+> 証明書の DER は TLS で LAN の誰にでも見えるので、この署名は「ペアリング済み」の証明にはならない。QUIC の本体はペアリングトークンで守っている（design 01「クライアントの認証」）。BLE の鍵をトークン由来に替えるのは未着手。
+
 ## Status log
 
 - 2026-12-12: `.luau` × spec 付き `club-kdl` Surface エンジン（`crates/lnx-surface`）、実機 L6max 常時双方向 MIDI 同期（`ConsoleHub` + `SurfaceMirror`）、100% `@Generable` 音声/チャット Agent（`FoundationModels` + オンデバイス `Speech`）、および証明書由来 HMAC-SHA256 BLE リレー（`CoreBluetooth`）を実装・検証し Active 昇格（`mem_1ChvHW1ooNUMqGpvidBHGQ`）。

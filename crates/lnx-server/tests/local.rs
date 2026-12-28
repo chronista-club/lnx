@@ -24,7 +24,17 @@ async fn 手元の接続にペアリング_url_を返す() {
     let pairing = client.open_channel("pairing").await.unwrap();
     let info: Value = pairing.request("Get", &json!({})).await.unwrap();
 
-    assert_eq!(info["url"], pairing_url("lnx-test", id.cert_der()));
+    assert_eq!(
+        info["url"],
+        pairing_url("lnx-test", id.cert_der(), id.pairing_token())
+    );
+    assert!(
+        info["url"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("&token={}&", id.pairing_token().expose())),
+        "手元のアプリはここでトークンを受け取る"
+    );
     assert_eq!(info["name"], "lnx-test");
     assert!(
         info["url"]

@@ -37,6 +37,9 @@ rustls-pemfile = "2.2"
 base64 = "0.22"
 qrcode = { version = "0.14", default-features = false }
 directories = "5"
+# ペアリングトークン（CSPRNG で作り、定数時間で比べる）
+getrandom = "0.4"
+subtle = "2.6"
 # --log-file で stdout / stderr をファイルへ向ける（dup2）
 libc = { workspace = true }
 
