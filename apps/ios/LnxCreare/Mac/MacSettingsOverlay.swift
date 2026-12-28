@@ -284,7 +284,7 @@ struct MacSettingsOverlay: View {
     private var serverSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             sectionTitle(
-                L10n.tr(lang, en: "LNX Server", ja: "LNX サーバ", de: "LNX-Server"),
+                L10n.tr(lang, en: "lnx server", ja: "lnx サーバ", de: "lnx-Server"),
                 subtitle: L10n.tr(
                     lang,
                     en: "Manage the local lnx-server daemon and background service.",
