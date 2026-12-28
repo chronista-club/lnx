@@ -320,17 +320,23 @@ struct MacCockpitView: View {
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)
 
-            Menu {
-                Button {
-                    showingSurfaceConsole = true
-                } label: {
-                    Label(
-                        L10n.cockpitConsoleButton(lang) + "…",
-                        systemImage: "waveform"
-                    )
+            Button {
+                showingSurfaceConsole = true
+            } label: {
+                HStack(spacing: 5) {
+                    Icon.view(.waveform, size: 13)
+                    Text(L10n.tr(lang, en: "Console", ja: "音声", de: "Konsole"))
+                        .lineLimit(1)
                 }
-                .accessibilityIdentifier("cockpit.surfaceConsole")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(L10n.tr(lang, en: "Open Mixer & Voice Console", ja: "ミキサー & 音声コンソールを開く", de: "Mixer- & Sprachkonsole öffnen"))
+            .accessibilityIdentifier("cockpit.surfaceConsole")
 
+            Menu {
                 Button {
                     offeringPairing = true
                 } label: {
@@ -353,7 +359,7 @@ struct MacCockpitView: View {
             .menuIndicator(.hidden)
             .controlSize(.small)
             .fixedSize()
-            .help(L10n.tr(lang, en: "Tools & Pairing", ja: "ツール・ペアリング", de: "Werkzeuge & Kopplung"))
+            .help(L10n.tr(lang, en: "Settings & Pairing", ja: "設定・ペアリング", de: "Einstellungen & Kopplung"))
             .accessibilityIdentifier("cockpit.metaMenu")
 
             LanguageMenuButton()
