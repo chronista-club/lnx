@@ -320,36 +320,41 @@ struct MacCockpitView: View {
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)
 
-            Button {
-                showingSurfaceConsole = true
-            } label: {
-                HStack(spacing: 5) {
-                    Icon.view(.waveform, size: 13)
-                    Text(L10n.cockpitConsoleButton(lang))
-                        .lineLimit(1)
+            Menu {
+                Button {
+                    showingSurfaceConsole = true
+                } label: {
+                    Label(
+                        L10n.cockpitConsoleButton(lang) + "…",
+                        systemImage: "waveform"
+                    )
                 }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.orange)
-            .controlSize(.small)
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityIdentifier("cockpit.surfaceConsole")
+                .accessibilityIdentifier("cockpit.surfaceConsole")
 
-            Button {
-                offeringPairing = true
-            } label: {
-                HStack(spacing: 5) {
-                    Icon.view(.qrCode, size: 13)
-                    Text(L10n.tr(lang, en: "Pair QR", ja: "QR 連携", de: "QR-Kopplung"))
-                        .lineLimit(1)
+                Button {
+                    offeringPairing = true
+                } label: {
+                    Label(
+                        L10n.tr(
+                            lang,
+                            en: "Pair iPhone / iPad (QR)…",
+                            ja: "iPhone / iPad をペアリング (QR)…",
+                            de: "iPhone / iPad koppeln (QR)…"
+                        ),
+                        systemImage: "qrcode"
+                    )
                 }
+                .disabled(!server.phase.isRunning)
+                .accessibilityIdentifier("home.pairIPad")
+            } label: {
+                Image(systemName: "gearshape")
             }
-            .buttonStyle(.bordered)
+            .menuStyle(.borderedButton)
+            .menuIndicator(.hidden)
             .controlSize(.small)
-            .fixedSize(horizontal: true, vertical: false)
-            .help(L10n.tr(lang, en: "Show QR code to pair iPhone / iPad", ja: "iPhone / iPad を QR コードでペアリング", de: "QR-Code zum Koppeln von iPhone / iPad anzeigen"))
-            .disabled(!server.phase.isRunning)
-            .accessibilityIdentifier("home.pairIPad")
+            .fixedSize()
+            .help(L10n.tr(lang, en: "Tools & Pairing", ja: "ツール・ペアリング", de: "Werkzeuge & Kopplung"))
+            .accessibilityIdentifier("cockpit.metaMenu")
 
             LanguageMenuButton()
         }
