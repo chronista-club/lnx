@@ -260,6 +260,7 @@ struct MacCockpitView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .restart:
                     Button {
@@ -268,10 +269,12 @@ struct MacCockpitView: View {
                         HStack(spacing: 5) {
                             Icon.view(.arrowClockwise, size: 13)
                             Text(L10n.restartButton(lang))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .stop:
                     Button {
@@ -280,10 +283,12 @@ struct MacCockpitView: View {
                         HStack(spacing: 5) {
                             Icon.view(.stop, size: 13)
                             Text(L10n.stopButton(requiresApproval: server.phase == .requiresApproval, in: lang))
+                                .lineLimit(1)
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(server.busy)
                 case .openLoginItems:
                     Button(L10n.loginItemsButton(lang)) {
@@ -291,6 +296,7 @@ struct MacCockpitView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -306,11 +312,13 @@ struct MacCockpitView: View {
                 HStack(spacing: 5) {
                     Icon.view(server.tracing ? .waveform : .waveformSlash, size: 13)
                     Text(server.tracing ? "Trace ON" : "Trace")
+                        .lineLimit(1)
                 }
             }
             .buttonStyle(.bordered)
             .tint(server.tracing ? .green : nil)
             .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
 
             Button {
                 showingSurfaceConsole = true
@@ -318,11 +326,13 @@ struct MacCockpitView: View {
                 HStack(spacing: 5) {
                     Icon.view(.waveform, size: 13)
                     Text(L10n.cockpitConsoleButton(lang))
+                        .lineLimit(1)
                 }
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
             .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier("cockpit.surfaceConsole")
 
             Button {
@@ -330,11 +340,14 @@ struct MacCockpitView: View {
             } label: {
                 HStack(spacing: 5) {
                     Icon.view(.qrCode, size: 13)
-                    Text(L10n.pairIPadButton(lang))
+                    Text(L10n.tr(lang, en: "Pair QR", ja: "QR 連携", de: "QR-Kopplung"))
+                        .lineLimit(1)
                 }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(L10n.tr(lang, en: "Show QR code to pair iPhone / iPad", ja: "iPhone / iPad を QR コードでペアリング", de: "QR-Code zum Koppeln von iPhone / iPad anzeigen"))
             .disabled(!server.phase.isRunning)
             .accessibilityIdentifier("home.pairIPad")
 
