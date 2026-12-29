@@ -37,6 +37,7 @@ async fn console_channel_syncs_ui_edits_hardware_midi_and_generable_agent_end_to
         Registry::new(Vec::new()),
         Arc::clone(&hub),
         Instant::now(),
+        id.pairing_token(),
     )
     .await
     .unwrap();
@@ -55,7 +56,10 @@ async fn console_channel_syncs_ui_edits_hardware_midi_and_generable_agent_end_to
             .unwrap();
         let client = ProtocolClient::new(quic);
         client
-            .connect(&format!("https://[::1]:{port}"))
+            .connect_with_credential(
+                &format!("https://[::1]:{port}"),
+                id.pairing_token().expose().as_bytes(),
+            )
             .await
             .unwrap();
         let ch = client.open_channel("console").await.unwrap();

@@ -1,6 +1,9 @@
 // LNX サーバのプロトコル（docs/design/01-lnx-server-link.md, 05-voice-ble-gear-console.md）。
 // iPhone / iPad / Mac の Lnx Create が開く「窓」。1 本の接続に 3 つの channel。
 //
+// どの channel も、開く前に unison.auth でペアリングトークンを提示した接続だけが使える。
+// 提示していない接続の要求には error { code: "unauthenticated" } を返して閉じる。
+//
 // - session:  名乗り（Hello / Welcome）と心拍（Heartbeat、1 秒ごと）
 // - registry: LNX が知っているサーバの一覧（List）と、その変化（RegistryChanged）
 // - console:  .luau × KDL 駆動の Gear Surface 操作・実機常時双方向同期・@Generable 音声 Agent 中継

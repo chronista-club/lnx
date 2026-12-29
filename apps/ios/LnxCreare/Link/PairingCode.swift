@@ -2,24 +2,31 @@ import Foundation
 import Security
 
 /// ペアリングの QR の中身。LNX サーバが起動時に出し、アプリが読んで pin する（design 01）。
-/// 形: `lnx://pair?v=1&name=<サーバ名>&cert=<leaf 証明書 DER の base64url、padding なし>`。
+/// 形: `lnx://pair?v=1&name=<サーバ名>&token=<ペアリングトークン>&cert=<leaf 証明書 DER の base64url、padding なし>`。
+/// `token` はサーバに提示する秘密。トークンの無い頃のサーバの QR には無い（ログに出さない）。
 /// `name` は Bonjour のインスタンス名と同じで、pin を引くキーになる
-struct PairingCode: Equatable, Sendable {
+struct PairingCode: Equatable, Sendable, CustomStringConvertible {
     var serverName: String
     var certificate: Data
+    var token: String?
 
     enum ParseError: Error, Equatable {
         case notPairingCode
         case unsupportedVersion
         case missingName
         case invalidCertificate
+        case invalidToken
         /// 待っていたのと別のサーバの QR
         case otherServer(String)
     }
 
-    init(serverName: String, certificate: Data) {
+    /// トークンをログに出さない（QR の文字列が要るときは `string`）
+    var description: String { "PairingCode(\(serverName), 証明書 \(certificate.count) バイト, token: \(token == nil ? "なし" : "***"))" }
+
+    init(serverName: String, certificate: Data, token: String? = nil) {
         self.serverName = serverName
         self.certificate = certificate
+        self.token = token
     }
 
     init(parsing text: String) throws(ParseError) {
@@ -34,7 +41,10 @@ struct PairingCode: Equatable, Sendable {
         guard let cert = value("cert").flatMap(Self.decodeBase64URL),
               SecCertificateCreateWithData(nil, cert as CFData) != nil
         else { throw .invalidCertificate }
-        self.init(serverName: name, certificate: cert)
+        // 256 bit の base64url（crates/lnx-server の PairingToken）。あるのに形が違えば、切れた QR
+        let token = value("token")
+        if let token, Self.decodeBase64URL(token)?.count != 32 { throw .invalidToken }
+        self.init(serverName: name, certificate: cert, token: token)
     }
 
     /// 読んだ上で、待っているサーバのものか確かめる（expected が nil なら誰でもよい）
@@ -51,6 +61,7 @@ struct PairingCode: Equatable, Sendable {
         components.queryItems = [
             URLQueryItem(name: "v", value: "1"),
             URLQueryItem(name: "name", value: serverName),
+        ] + (token.map { [URLQueryItem(name: "token", value: $0)] } ?? []) + [
             URLQueryItem(name: "cert", value: Self.encodeBase64URL(certificate)),
         ]
         return components.string ?? ""

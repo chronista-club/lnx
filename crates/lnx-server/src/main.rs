@@ -45,7 +45,8 @@ struct Cli {
     /// 消すと次の起動で作り直し、アプリはペアリングし直しになる
     #[arg(long, env = "LNX_SERVER_STATE")]
     state_dir: Option<PathBuf>,
-    /// ターミナルにもペアリング用の QR を出す（ふだんは Mac 版 lnx creare が窓に出す。URL の一行は常に出す）
+    /// ターミナルにもペアリング用の QR を出す（ふだんは Mac 版 lnx creare が窓に出す）。
+    /// URL と QR は秘密を含むので、--log-file のときは出さない
     #[arg(long)]
     qr: bool,
     /// 手元用の待ち受け（ループバックだけ）。Mac 版 lnx creare がここでペアリング URL を取る
@@ -130,14 +131,21 @@ async fn main() -> Result<()> {
     // 身元: 一度作った自己署名証明書を使い続ける（アプリはこれを pin する）
     let id = ServerIdentity::load_or_create(&state_dir)?;
     info!("証明書: {}", id.cert_path().display());
-    let url = identity::pairing_url(&cfg.name, id.cert_der());
-    if cli.qr {
-        println!(
-            "\nlnx creare でこの QR を読むとペアリングする:\n{}",
-            identity::render_qr(&url)?
+    // URL と QR はペアリングトークン（秘密）を含む。ログのファイルには残さない
+    if std::io::stdout().is_terminal() || (cli.qr && cli.log_file.is_none()) {
+        let url = identity::pairing_url(&cfg.name, id.cert_der(), id.pairing_token());
+        if cli.qr {
+            println!(
+                "\nlnx creare でこの QR を読むとペアリングする:\n{}",
+                identity::render_qr(&url)?
+            );
+        }
+        println!("ペアリング URL: {url}\n");
+    } else {
+        info!(
+            "ペアリング URL は秘密を含むのでログに出さない（Mac 版 lnx creare の QR か、端末での --qr を使う）"
         );
     }
-    println!("ペアリング URL: {url}\n");
 
     // 手元用: ループバックにだけ bind し、ペアリング URL を返す（Mac 版が QR を出す）
     serve::loopback_only(&cli.local_addr)?;
@@ -181,6 +189,7 @@ async fn main() -> Result<()> {
         Arc::clone(&console_hub),
         Arc::clone(&field_hub),
         std::time::Instant::now(),
+        id.pairing_token(),
     )
     .await?;
     let listening = Arc::new(server)

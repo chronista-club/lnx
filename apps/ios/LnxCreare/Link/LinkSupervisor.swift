@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UnisonClient
 
 /// 常時接続の番人。つなぐ、名乗りと心拍を映す、切れたら間を置いてつなぎ直す。
 /// iOS では背面に回ると接続は切れる — 「常時」の実際の意味は
@@ -50,11 +49,11 @@ final class LinkSupervisor {
             LinkLog.note("target: \(target.displayName) はペアリングが要る（\(name ?? "名前なし")）")
             heartbeat = nil
             state = .needsPairing(serverName: name)
-        case .connect(let trust):
-            LinkLog.note("target: \(target.displayName) へつなぐ（\(trust == .skipVerify ? "skipVerify" : "pinned")）")
+        case .connect(let access):
+            LinkLog.note("target: \(target.displayName) へつなぐ（\(access.trust == .skipVerify ? "skipVerify" : "pinned")\(access.token == nil ? "、トークン無し" : "")）")
             let epoch = epoch
             runner = Task { [weak self] in
-                await self?.loop(target: target, trust: trust, epoch: epoch)
+                await self?.loop(target: target, access: access, epoch: epoch)
             }
         }
     }
@@ -68,7 +67,7 @@ final class LinkSupervisor {
             return false
         }
         LinkLog.note("paired: \(code.serverName)（証明書 \(code.certificate.count) バイト）")
-        pins.save(code.certificate, for: code.serverName)
+        pins.save(code.certificate, token: code.token, for: code.serverName)
         start(target: target)
         return true
     }
@@ -159,13 +158,13 @@ final class LinkSupervisor {
         epoch == self.epoch && !Task.isCancelled
     }
 
-    private func loop(target: LinkTarget, trust: TrustPolicy, epoch: Int) async {
+    private func loop(target: LinkTarget, access: LinkAccess, epoch: Int) async {
         var attempt = 0
         while isCurrent(epoch) {
             attempt += 1
             state = .connecting(attempt: attempt)
             do {
-                let session = try await transport.connect(to: target, trust: trust)
+                let session = try await transport.connect(to: target, access: access)
                 guard isCurrent(epoch) else {
                     await session.close()
                     break
@@ -193,6 +192,11 @@ final class LinkSupervisor {
                 break
             } catch {
                 LinkLog.note("connect failed: \(target.displayName) \(error)")
+                // トークンが無い（古いペアリング）か、サーバが作り直した。つなぎ直しても直らないので QR へ案内する
+                if isCurrent(epoch), LinkAccess.isRefusal(error), case .host(_, _, let name) = target {
+                    state = .needsPairing(serverName: name)
+                    return
+                }
             }
             guard isCurrent(epoch) else { break }
             let shown = Swift.max(attempt, 1)

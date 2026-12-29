@@ -294,12 +294,14 @@ async fn field_hub_auto_discovers_hq_from_presence_list_updates_registry_and_rel
         name: "lnx-mito-mba".into(),
         servers: Vec::new(),
     };
+    let token = lnx_server::identity::PairingToken::generate().unwrap();
     let server = serve::build_with_console_and_field(
         cfg,
         registry.clone(),
         ConsoleHub::in_memory(),
         Arc::clone(&field_hub),
         std::time::Instant::now(),
+        &token,
     )
     .await
     .unwrap();
@@ -307,7 +309,10 @@ async fn field_hub_auto_discovers_hq_from_presence_list_updates_registry_and_rel
     let lnx_addr = handle.local_addr();
 
     let client = ProtocolClient::new(QuicClient::insecure_localhost().unwrap());
-    client.connect(&lnx_addr.to_string()).await.unwrap();
+    client
+        .connect_with_credential(&lnx_addr.to_string(), token.expose().as_bytes())
+        .await
+        .unwrap();
     let field_ch = client.open_channel("field").await.unwrap();
     let reg_ch = client.open_channel("registry").await.unwrap();
 

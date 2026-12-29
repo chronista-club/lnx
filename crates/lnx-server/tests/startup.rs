@@ -66,9 +66,10 @@ fn log_file_に_stdout_と_stderr_を書く() {
     wait_for(&log, "で待ち受け");
     stop(&mut child);
     let text = wait_for(&log, "SIGTERM を受けたので止める");
+    let token = std::fs::read_to_string(state.join("pairing-token")).unwrap();
     assert!(
-        text.contains("ペアリング URL: lnx://pair"),
-        "println の行も入る:\n{text}"
+        !text.contains(token.trim()) && !text.contains("lnx://pair"),
+        "秘密を含むペアリング URL はログに残さない:\n{text}"
     );
     assert!(!text.contains('\u{1b}'), "色の制御文字を入れない:\n{text}");
     let _ = std::fs::remove_dir_all(&home);

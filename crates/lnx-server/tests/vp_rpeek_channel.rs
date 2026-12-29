@@ -343,6 +343,7 @@ async fn vp_rpeek_ask_agent_relays_to_console_responder_and_binary_writes_manife
         Registry::new(vec![]),
         Arc::clone(&console),
         Instant::now(),
+        id.pairing_token(),
     )
     .await
     .unwrap();
@@ -360,7 +361,10 @@ async fn vp_rpeek_ask_agent_relays_to_console_responder_and_binary_writes_manife
         .unwrap();
     let agent_client = ProtocolClient::new(quic);
     agent_client
-        .connect(&format!("https://[::1]:{main_port}"))
+        .connect_with_credential(
+            &format!("https://[::1]:{main_port}"),
+            id.pairing_token().expose().as_bytes(),
+        )
         .await
         .unwrap();
     let agent_ch = agent_client.open_channel("console").await.unwrap();

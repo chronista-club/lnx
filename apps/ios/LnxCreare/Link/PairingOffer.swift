@@ -11,9 +11,12 @@ protocol PairingSource: Sendable {
 
 /// Mac 版が出すペアリングの QR（裁定 mem_1CggiZeAYrK7rqz3VNpszU）。
 /// 取った URL はアプリ自身の PairingCode で読めることを確かめてから出す
-struct PairingOffer: Equatable, Sendable {
+struct PairingOffer: Equatable, Sendable, CustomStringConvertible {
     var serverName: String
     var url: String
+
+    /// url は秘密を含むのでログに出さない
+    var description: String { "PairingOffer(\(serverName))" }
 
     static func load(from source: some PairingSource) async throws -> PairingOffer {
         let info = try await source.fetch()

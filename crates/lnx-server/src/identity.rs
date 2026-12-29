@@ -3,21 +3,93 @@
 //! アプリは証明書を pin する（QR ペアリング）。起動のたびに作り直すと pin が外れるので、
 //! `<dir>/cert.pem` と `<dir>/key.pem` に置いて使い続ける。消せば次の起動で作り直し、
 //! アプリはペアリングし直しになる。
+//!
+//! アプリの側の身元はペアリングトークン（`<dir>/pairing-token`）。証明書は TLS で誰にでも見えるので秘密にならない。
+//! トークンはペアリング URL だけで渡し、LAN の待ち受けはこれを提示した接続だけに応える（`serve`）。
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use subtle::ConstantTimeEq;
+use tracing::warn;
 use unison::network::CertSource;
+
+use crate::gear::settings::atomic_write;
+
+const PAIRING_TOKEN_FILE: &str = "pairing-token";
+const PAIRING_TOKEN_BYTES: usize = 32;
+
+/// ペアリング済みのアプリが `unison.auth` で提示する共有の秘密（256 bit、base64url で padding なし）。
+/// ログに紛れ込まないよう、Debug は中身を出さない
+#[derive(Clone)]
+pub struct PairingToken(String);
+
+impl PairingToken {
+    pub fn generate() -> Result<Self> {
+        let mut bytes = [0u8; PAIRING_TOKEN_BYTES];
+        getrandom::fill(&mut bytes)
+            .map_err(|e| anyhow::anyhow!("ペアリングトークンの乱数を取れない: {e}"))?;
+        Ok(Self(URL_SAFE_NO_PAD.encode(bytes)))
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
+        (bytes.len() == PAIRING_TOKEN_BYTES).then(|| Self(text.to_string()))
+    }
+
+    /// `dir` にトークンがあれば読み、無ければ作って 0600 で保存する。
+    /// 中身が壊れていたら作り直す（アプリはペアリングし直しになる）
+    fn load_or_create(dir: &Path) -> Result<Self> {
+        let path = dir.join(PAIRING_TOKEN_FILE);
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                if let Some(token) = std::str::from_utf8(&bytes).ok().and_then(Self::parse) {
+                    return Ok(token);
+                }
+                warn!(
+                    "{} が壊れているので作り直す（アプリはペアリングし直しになる）",
+                    path.display()
+                );
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(e).with_context(|| format!("{} を読めない", path.display()));
+            }
+        }
+        let token = Self::generate()?;
+        atomic_write(dir, PAIRING_TOKEN_FILE, token.0.as_bytes())
+            .with_context(|| format!("{} に書けない", path.display()))?;
+        Ok(token)
+    }
+
+    /// 提示された credential と同じか（定数時間で比べる）
+    pub fn matches(&self, credential: &[u8]) -> bool {
+        self.0.as_bytes().ct_eq(credential).into()
+    }
+
+    /// 秘密そのもの。ペアリング URL と `authenticate` に渡すときだけ使う
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for PairingToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairingToken(***)")
+    }
+}
 
 pub struct ServerIdentity {
     cert_path: PathBuf,
     key_path: PathBuf,
     cert_der: Vec<u8>,
+    pairing_token: PairingToken,
 }
 
 impl ServerIdentity {
-    /// `dir` に証明書があれば読み、無ければ作って保存する
+    /// `dir` に証明書とペアリングトークンがあれば読み、無ければ作って保存する
     pub fn load_or_create(dir: &Path) -> Result<Self> {
         let cert_path = dir.join("cert.pem");
         let key_path = dir.join("key.pem");
@@ -34,6 +106,7 @@ impl ServerIdentity {
             cert_path,
             key_path,
             cert_der: cert.as_ref().to_vec(),
+            pairing_token: PairingToken::load_or_create(dir)?,
         })
     }
 
@@ -48,6 +121,11 @@ impl ServerIdentity {
             cert_path: self.cert_path.clone(),
             key_path: self.key_path.clone(),
         }
+    }
+
+    /// アプリが LAN の待ち受けに提示する秘密
+    pub fn pairing_token(&self) -> &PairingToken {
+        &self.pairing_token
     }
 
     pub fn cert_path(&self) -> &Path {
@@ -123,11 +201,13 @@ pub fn default_dir() -> Option<PathBuf> {
 }
 
 /// ペアリング用の URL。ios lane と合意した契約:
-/// `lnx://pair?v=1&name=<Bonjour のインスタンス名>&cert=<leaf DER の base64url、padding なし>`
-pub fn pairing_url(name: &str, cert_der: &[u8]) -> String {
+/// `lnx://pair?v=1&name=<Bonjour のインスタンス名>&token=<ペアリングトークン>&cert=<leaf DER の base64url、padding なし>`。
+/// 秘密を含むので、ログには出さない
+pub fn pairing_url(name: &str, cert_der: &[u8], token: &PairingToken) -> String {
     format!(
-        "lnx://pair?v=1&name={}&cert={}",
+        "lnx://pair?v=1&name={}&token={}&cert={}",
         percent_encode(name),
+        token.expose(),
         URL_SAFE_NO_PAD.encode(cert_der)
     )
 }

@@ -42,7 +42,7 @@ struct RootView: View {
                     target: supervisor.target,
                     onRepair: { supervisor.requestPairing() },
                     onPrePair: { code in
-                        pins.save(code.certificate, for: code.serverName)
+                        pins.save(code.certificate, token: code.token, for: code.serverName)
                         _ = supervisor.paired(code)
                     }
                 )
