@@ -21,7 +21,7 @@ fn start_server(state_dir: &std::path::Path) -> (Child, String) {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if line.contains("で待ち受け") {
+            if line.contains("quic: server listening") {
                 let _ = tx.send(line);
             }
         }

@@ -19,7 +19,7 @@ class AgentSettingsTest < Minitest::Test
     assert_equal "tech.anycreative.lnx-server", s.label
     assert_equal "#{HOME}/Library/LaunchAgents/tech.anycreative.lnx-server.plist", s.plist_path
     assert_equal "#{HOME}/.local/share/lnx-server/bin/lnx-server", s.bin_path
-    assert_equal "#{HOME}/Library/Logs/lnx-server.log", s.log_path
+    assert_equal "#{HOME}/.local/state/chronista/log/lnx-server.kdl.log", s.log_path
     assert_equal "#{SUPPORT}/lnx-server.toml", s.config_path
     assert_equal 12730, s.port
   end
@@ -38,7 +38,7 @@ class AgentSettingsTest < Minitest::Test
     s = settings("LNX_SERVER_LABEL" => "tech.anycreative.lnx-server.test")
     assert_equal "#{HOME}/Library/LaunchAgents/tech.anycreative.lnx-server.test.plist", s.plist_path
     assert_equal "#{HOME}/.local/share/lnx-server.test/bin/lnx-server", s.bin_path
-    assert_equal "#{HOME}/Library/Logs/lnx-server.test.log", s.log_path
+    assert_equal "#{HOME}/.local/state/chronista/log/lnx-server.test.kdl.log", s.log_path
   end
 
   def test_環境変数で引数を変えられる
@@ -122,8 +122,8 @@ class AgentPlistTest < Minitest::Test
     assert_includes xml, "<key>Label</key>\n  <string>tech.anycreative.lnx-server</string>"
     assert_match %r{<key>RunAtLoad</key>\s*<true/>}, xml
     assert_match %r{<key>KeepAlive</key>\s*<true/>}, xml
-    assert_match %r{<key>StandardOutPath</key>\s*<string>/Users/a&amp;b/Library/Logs/lnx-server.log</string>}, xml
-    assert_match %r{<key>StandardErrorPath</key>\s*<string>/Users/a&amp;b/Library/Logs/lnx-server.log</string>}, xml
+    assert_match %r{<key>StandardOutPath</key>\s*<string>/Users/a&amp;b/\.local/state/chronista/log/lnx-server\.kdl\.log</string>}, xml
+    assert_match %r{<key>StandardErrorPath</key>\s*<string>/Users/a&amp;b/\.local/state/chronista/log/lnx-server\.kdl\.log</string>}, xml
     # launchd は mise の env を持たない
     assert_match %r{<key>RUST_LOG</key>\s*<string>info</string>}, xml
   end

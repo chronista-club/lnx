@@ -37,7 +37,11 @@ impl Advertiser {
         // 出来事は register の前に受け口を作る（最初の名乗りも拾う）
         let events = daemon.monitor()?;
         daemon.register(info.clone())?;
-        info!("bonjour: {fullname} を広告（port {port}）");
+        info!(
+            service_name = %fullname,
+            port = port,
+            "mdns: advertising service"
+        );
         let (commands, inbox) = mpsc::channel();
         let held = daemon.clone();
         let keeper = match std::thread::Builder::new()
@@ -86,7 +90,7 @@ fn keep(
             // daemon のスレッドが思いがけず止まった。作り直しに回す（すぐ戻る recv で空回りしないよう間を置く）
             Err(RecvTimeoutError::Disconnected) => {
                 if plan.lost(Instant::now()) {
-                    warn!("mdns: daemon が止まっている。作り直す");
+                    warn!("mdns: daemon channel disconnected; scheduling rebuild");
                 }
                 std::thread::sleep(KEEP_TICK);
             }
@@ -107,7 +111,10 @@ fn keep(
         let (fresh, fresh_events) = match fresh_daemon() {
             Ok(fresh) => fresh,
             Err(e) => {
-                warn!("mdns: Bonjour を作り直せない（古いまま続ける。あとでもう一度）: {e}");
+                warn!(
+                    err = %e,
+                    "mdns: failed to create replacement daemon (keeping existing)"
+                );
                 plan.failed(now);
                 continue;
             }
@@ -118,11 +125,14 @@ fn keep(
         events = fresh_events;
         match announce_again(&daemon, &info, plan.probe_on_rebuild()) {
             Ok(()) => {
-                warn!("mdns: Bonjour を作り直した（multicast の参加を張り直した）");
+                warn!("mdns: rebuilt advertiser and rejoined multicast");
                 plan.rebuilt(now);
             }
             Err(e) => {
-                warn!("mdns: Bonjour を作り直したが名乗れない（あとでもう一度）: {e}");
+                warn!(
+                    err = %e,
+                    "mdns: rebuilt daemon failed to register service (will retry)"
+                );
                 plan.failed(now);
             }
         }
@@ -261,13 +271,44 @@ pub fn txt_properties(name: &str, version: &str) -> HashMap<String, String> {
     ])
 }
 
-/// 出来事を一件、tracing に出す
+/// 出来事を一件、tracing に出す（構造化プロパティ付き）
 fn log_event(event: &DaemonEvent) {
-    match describe_event(event) {
-        Some((Level::WARN, text)) => warn!("{text}"),
-        Some((Level::INFO, text)) => info!("{text}"),
-        Some((_, text)) => debug!("{text}"),
-        None => {}
+    let family = |ip: &std::net::IpAddr| if ip.is_ipv4() { "IPv4" } else { "IPv6" };
+    match event {
+        DaemonEvent::IpAdd(ip) => {
+            info!(ip = %ip, family = family(ip), "mdns: interface address added");
+        }
+        DaemonEvent::IpDel(ip) if ip.is_ipv4() => {
+            warn!(
+                ip = %ip,
+                family = "IPv4",
+                "mdns: interface address removed; scheduling multicast rebuild"
+            );
+        }
+        DaemonEvent::IpDel(ip) => {
+            info!(ip = %ip, family = family(ip), "mdns: interface address removed");
+        }
+        DaemonEvent::NameChange(change) => {
+            warn!(
+                from = %change.original,
+                to = %change.new_name,
+                rr_type = %change.rr_type,
+                iface = %change.intf_name,
+                "mdns: name conflict renamed"
+            );
+        }
+        DaemonEvent::Error(e) => {
+            warn!(err = %e, "mdns: daemon error");
+        }
+        DaemonEvent::Announce(name, detail) => {
+            info!(fullname = %name, detail = %detail, "mdns: service announced");
+        }
+        _ => match describe_event(event) {
+            Some((Level::WARN, text)) => warn!("{text}"),
+            Some((Level::INFO, text)) => info!("{text}"),
+            Some((_, text)) => debug!("{text}"),
+            None => {}
+        },
     }
 }
 
@@ -280,30 +321,29 @@ pub fn describe_event(event: &DaemonEvent) -> Option<(Level, String)> {
     match event {
         DaemonEvent::IpAdd(ip) => Some((
             Level::INFO,
-            format!("mdns: アドレスが増えた {ip}（{}）", family(ip)),
+            format!("mdns: interface address added {ip} ({})", family(ip)),
         )),
         // 消えた IPv4 で multicast から抜けると、XNU は別の NIC の membership を外すことがある（2026-11-06 の観測）
         DaemonEvent::IpDel(ip) if ip.is_ipv4() => Some((
             Level::WARN,
-            format!(
-                "mdns: アドレスが消えた {ip}（IPv4）。この後どこかの NIC で名乗りに答えなくなったら、XNU の巻き添えを疑う"
-            ),
+            format!("mdns: interface address removed {ip} (IPv4); scheduling multicast rebuild"),
         )),
         DaemonEvent::IpDel(ip) => Some((
             Level::INFO,
-            format!("mdns: アドレスが消えた {ip}（{}）", family(ip)),
+            format!("mdns: interface address removed {ip} ({})", family(ip)),
         )),
         DaemonEvent::NameChange(change) => Some((
             Level::WARN,
             format!(
-                "mdns: 名前がぶつかって改名した {} → {}（{}、{}）",
+                "mdns: name conflict renamed {} -> {} ({}, {})",
                 change.original, change.new_name, change.rr_type, change.intf_name
             ),
         )),
-        DaemonEvent::Error(e) => Some((Level::WARN, format!("mdns: {e}"))),
-        DaemonEvent::Announce(name, detail) => {
-            Some((Level::INFO, format!("mdns: 名乗った {name}（{detail}）")))
-        }
+        DaemonEvent::Error(e) => Some((Level::WARN, format!("mdns: daemon error: {e}"))),
+        DaemonEvent::Announce(name, detail) => Some((
+            Level::INFO,
+            format!("mdns: service announced {name} ({detail})"),
+        )),
         _ => None,
     }
 }

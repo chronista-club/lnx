@@ -137,7 +137,7 @@ async fn refuse(
         .remote_address()
         .await
         .map_or_else(|| "?".to_string(), |addr| addr.to_string());
-    warn!("{name}: ペアリングしていない接続を断る（{peer}）");
+    warn!(server = %name, peer = %peer, "auth: rejected unpaired connection");
     if let Ok(Ok(msg)) = tokio::time::timeout(REFUSAL_WAIT, channel.recv()).await
         && msg.msg_type == MessageType::Request
     {
@@ -174,7 +174,11 @@ async fn serve_session(
                         .get("client_version")
                         .and_then(|v| v.as_str())
                         .unwrap_or("?");
-                    info!("hello: {client} {client_version}");
+                    info!(
+                        client = %client,
+                        version = %client_version,
+                        "session: client connected"
+                    );
                     // 心拍は Hello のあとに始める（多重 Hello は張り直さない）
                     if ticker.is_none() {
                         ticker = Some(spawn_heartbeat(channel.clone(), started));
@@ -188,7 +192,7 @@ async fn serve_session(
                         break Err(e);
                     }
                 }
-                other => warn!("session: 未知の request {other}"),
+                other => warn!(method = %other, "session: unknown request"),
             },
             Ok(_) => continue,
             Err(e) if e.is_normal_close() => break Ok(()),
@@ -198,7 +202,7 @@ async fn serve_session(
     if let Some(t) = ticker.take() {
         t.abort();
     }
-    info!("session: 閉じた");
+    info!("session: closed");
     result
 }
 
@@ -255,7 +259,7 @@ async fn serve_registry(
                         break Err(e);
                     }
                 }
-                other => warn!("registry: 未知の request {other}"),
+                other => warn!(method = %other, "registry: unknown request"),
             },
             Ok(_) => continue,
             Err(e) if e.is_normal_close() => break Ok(()),
@@ -286,7 +290,7 @@ pub async fn build_local(name: &str, id: &ServerIdentity) -> Result<ProtocolServ
                         Ok(msg) if msg.msg_type == MessageType::Request => {
                             match msg.method.as_str() {
                                 "Get" => channel.send_response(msg.id, &msg.method, &info).await?,
-                                other => warn!("pairing: 未知の request {other}"),
+                                other => warn!(method = %other, "pairing: unknown request"),
                             }
                         }
                         Ok(_) => continue,
