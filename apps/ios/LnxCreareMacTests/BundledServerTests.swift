@@ -16,7 +16,7 @@ struct BundledServerTests {
         #expect(plist["Label"] as? String == "tech.anycreative.lnx-server")
         #expect(plist["BundleProgram"] as? String == "Contents/MacOS/lnx-server")
         // launchd は ~ を展開しないので、ログの置き場はサーバが --log-file で展開する
-        #expect(plist["ProgramArguments"] as? [String] == ["lnx-server", "--log-file", "~/Library/Logs/lnx-server.log"])
+        #expect(plist["ProgramArguments"] as? [String] == ["lnx-server", "--log-file", "~/.local/state/chronista/log/lnx-server.kdl.log"])
         #expect(plist["RunAtLoad"] as? Bool == true)
         // crash だけ立ち上がり直す。SIGTERM で畳んだ（exit 0）ときは起こし直さない
         let keepAlive = try #require(plist["KeepAlive"] as? [String: Any])
