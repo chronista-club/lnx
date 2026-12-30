@@ -63,9 +63,10 @@ fn log_file_に_stdout_と_stderr_を書く() {
         &home,
     );
     let log = home.join(".local/state/chronista/log/lnx-server.kdl.log");
-    wait_for(&log, "で待ち受け");
+    wait_for(&log, "quic: server listening");
     stop(&mut child);
-    let text = wait_for(&log, "SIGTERM を受けたので止める");
+    let text = wait_for(&log, "server shutting down");
+    assert!(text.contains(r#"signal="SIGTERM""#), "{text}");
     let token = std::fs::read_to_string(state.join("pairing-token")).unwrap();
     assert!(
         !text.contains(token.trim()) && !text.contains("lnx://pair"),
@@ -95,11 +96,10 @@ fn config_が無ければ_state_dir_の設定を読む() {
         ],
         &home,
     );
-    let text = wait_for(&log, "で待ち受け");
+    let text = wait_for(&log, "quic: server listening");
     stop(&mut child);
     assert!(
-        text.contains(r#"名乗り \"lnx-startup-test\""#)
-            || text.contains("名乗り \"lnx-startup-test\""),
+        text.contains(r#"name="lnx-startup-test""#),
         "state dir の設定を読んでいない:\n{text}"
     );
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -126,7 +126,7 @@ fn 名乗りの指定があれば作る設定もその名乗りにする() {
         ],
         &home,
     );
-    wait_for(&log, "で待ち受け");
+    wait_for(&log, "quic: server listening");
     stop(&mut child);
     let saved = std::fs::read_to_string(state.join("lnx-server.toml")).unwrap();
     assert!(
@@ -182,7 +182,10 @@ fn 本体の_port_を確保できなければ_bonjour_で名乗らない() {
         !status.success(),
         "port を握られているのに正常に抜けた:\n{log}"
     );
-    assert!(!log.contains("を広告"), "待ち受けの前に名乗った:\n{log}");
+    assert!(
+        !log.contains("mdns: advertising service"),
+        "待ち受けの前に名乗った:\n{log}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -196,6 +199,9 @@ fn 手元用の_port_を確保できなければ_bonjour_で名乗らない() {
         !status.success(),
         "port を握られているのに正常に抜けた:\n{log}"
     );
-    assert!(!log.contains("を広告"), "待ち受けの前に名乗った:\n{log}");
+    assert!(
+        !log.contains("mdns: advertising service"),
+        "待ち受けの前に名乗った:\n{log}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

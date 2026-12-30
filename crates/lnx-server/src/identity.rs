@@ -49,8 +49,8 @@ impl PairingToken {
                     return Ok(token);
                 }
                 warn!(
-                    "{} が壊れているので作り直す（アプリはペアリングし直しになる）",
-                    path.display()
+                    path = %path.display(),
+                    "auth: corrupt pairing token file; regenerating (clients must re-pair)"
                 );
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

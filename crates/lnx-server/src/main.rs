@@ -9,7 +9,7 @@ use std::sync::{
 use anyhow::Result;
 use clap::Parser;
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use lnx_protocol::Broker;
 use lnx_server::advertise::Advertiser;
@@ -113,12 +113,12 @@ async fn main() -> Result<()> {
             let path = state_dir.join(config::CONFIG_FILE);
             if created {
                 info!(
-                    "設定を作った: {}（名乗り \"{}\"。iPad はこの名前で pin を引くので変えない）",
-                    path.display(),
-                    cfg.name
+                    path = %path.display(),
+                    name = %cfg.name,
+                    "config: created default server config"
                 );
             } else {
-                info!("設定: {}", path.display());
+                info!(path = %path.display(), "config: loaded server config");
             }
             cfg
         }
@@ -127,15 +127,15 @@ async fn main() -> Result<()> {
         cfg.name = name;
     }
     info!(
-        "lnx-server {}: 名乗り \"{}\"、既知サーバ {} 件",
-        serve::VERSION,
-        cfg.name,
-        cfg.servers.len()
+        version = serve::VERSION,
+        name = %cfg.name,
+        peers = cfg.servers.len(),
+        "server starting"
     );
 
     // 身元: 一度作った自己署名証明書を使い続ける（アプリはこれを pin する）
     let id = ServerIdentity::load_or_create(&state_dir)?;
-    info!("証明書: {}", id.cert_path().display());
+    info!(path = %id.cert_path().display(), "tls: certificate ready");
     // URL と QR はペアリングトークン（秘密）を含む。ログのファイルには残さない
     if std::io::stdout().is_terminal() || (cli.qr && cli.log_file.is_none()) {
         let url = identity::pairing_url(&cfg.name, id.cert_der(), id.pairing_token());
@@ -147,9 +147,7 @@ async fn main() -> Result<()> {
         }
         println!("ペアリング URL: {url}\n");
     } else {
-        info!(
-            "ペアリング URL は秘密を含むのでログに出さない（Mac 版 lnx creare の QR か、端末での --qr を使う）"
-        );
+        debug!("pairing: suppressed pairing URL from non-terminal log");
     }
 
     // 手元用: ループバックにだけ bind し、ペアリング URL を返す（Mac 版が QR を出す）
@@ -160,7 +158,7 @@ async fn main() -> Result<()> {
         .cert(id.cert_source())
         .spawn()
         .await?;
-    info!("手元用（ペアリング）: {}", cli.local_addr);
+    info!(addr = %cli.local_addr, "pairing: loopback endpoint listening");
 
     // 本体: 保存した自己署名証明書で LAN に開く（spawn は bind を済ませてから返る）
     let name = cfg.name.clone();
@@ -228,7 +226,7 @@ async fn main() -> Result<()> {
         && let Err(e) = atomic_write_shared(group_dir, "endpoint.json", &endpoint_bytes)
         && sandboxed
     {
-        warn!("App Group への endpoint.json 書き出し失敗: {e}");
+        warn!(err = %e, "gear: failed to mirror endpoint.json to App Group");
     }
     // Vantage Point R-Peek Plugin マニフェスト（lnx.kdl）を書き出す（Sandbox 共存対応）
     if let Ok(manifest_kdl) = lnx_vp_plugin::PluginManifest::lnx_default(endpoint_path).to_kdl() {
@@ -250,15 +248,16 @@ async fn main() -> Result<()> {
                 && let Err(e) = atomic_write_shared(parent, file_name, manifest_kdl.as_bytes())
             {
                 warn!(
-                    "VP R-Peek マニフェスト ({}) の書き出し失敗: {e}",
-                    manifest_path.display()
+                    path = %manifest_path.display(),
+                    err = %e,
+                    "vp-rpeek: failed to write plugin manifest"
                 );
             }
         }
     }
     info!(
-        "Gear Hub（loopback）: 127.0.0.1:{} / [::1]:{}",
-        gear_service.endpoint.port, gear_service.endpoint.port
+        port = gear_service.endpoint.port,
+        "gear: loopback hub listening"
     );
 
     let running = Arc::new(AtomicBool::new(true));
@@ -369,7 +368,7 @@ async fn main() -> Result<()> {
         }
     });
 
-    info!("{bound} で待ち受け");
+    info!(addr = %bound, "quic: server listening");
 
     // 名乗りはすべての待ち受けを確保してから
     let advertiser = if cli.no_mdns {
@@ -378,7 +377,7 @@ async fn main() -> Result<()> {
         match Advertiser::start(&name, bound.port(), serve::VERSION) {
             Ok(a) => Some(a),
             Err(e) => {
-                warn!("bonjour を始められない（続行）: {e}");
+                warn!(err = %e, "mdns: failed to start advertiser (continuing without mDNS)");
                 None
             }
         }
@@ -392,17 +391,17 @@ async fn main() -> Result<()> {
             _ = sigint.recv() => break Some("SIGINT"),
             _ = sigusr1.recv() => match &advertiser {
                 Some(advertiser) => {
-                    info!("SIGUSR1 を受けたので Bonjour を作り直す");
+                    info!(signal = "SIGUSR1", "mdns: rebuilding advertiser");
                     advertiser.rebuild_now();
                 }
-                None => info!("SIGUSR1 を受けたが、Bonjour で名乗っていない（--no-mdns）"),
+                None => info!(signal = "SIGUSR1", "mdns: ignored rebuild (--no-mdns)"),
             },
             _ = watch.tick() => if listening.is_finished() { break None },
         }
     };
 
     if let Some(signal) = signal {
-        info!("{signal} を受けたので止める");
+        info!(signal = signal, "server shutting down");
     }
 
     // 先に endpoint.json を消して新規接続を止め、Gear RPC を閉じてから worker / setup_worker の完了を待つ
@@ -431,8 +430,11 @@ async fn main() -> Result<()> {
     match signal {
         Some(_) => match tokio::time::timeout(SHUTDOWN_WAIT, listening.shutdown()).await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => warn!("待ち受けを畳むときのエラー: {e}"),
-            Err(_) => warn!("待ち受けを {SHUTDOWN_WAIT:?} で畳めない（そのまま抜ける）"),
+            Ok(Err(e)) => warn!(err = %e, "quic: error while shutting down listener"),
+            Err(_) => warn!(
+                timeout_ms = SHUTDOWN_WAIT.as_millis() as u64,
+                "quic: listener shutdown timed out"
+            ),
         },
         None => {
             let result = listening.shutdown().await;

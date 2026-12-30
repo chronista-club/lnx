@@ -50,7 +50,7 @@ module Lnx
       end
 
       def log_path
-        File.join(home, "Library", "Logs", "#{short_name}.log")
+        File.join(home, ".local", "state", "chronista", "log", "#{short_name}.kdl.log")
       end
 
       def config_path

@@ -131,7 +131,11 @@ impl ConsoleHub {
                                 },
                             );
                         }
-                        Err(e) => warn!("カスタム Surface '{stem}' の読み込み失敗: {e}"),
+                        Err(e) => warn!(
+                            surface = %stem,
+                            err = %e,
+                            "console: failed to load custom surface"
+                        ),
                     }
                 }
             }
@@ -815,7 +819,7 @@ async fn handle_request(
             }
         }
         other => {
-            warn!("console: 未知の request {other}");
+            warn!(method = %other, "console: unknown request");
             json!({ "ok": false, "error": format!("unknown method: {other}") })
         }
     }
