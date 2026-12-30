@@ -48,21 +48,57 @@ struct GearFlowList: View {
         }
         ScrollViewReader { proxy in
             List(shown) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                let parsed = flowDisplayParts(line)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(gearTimeFormatter.string(from: line.time))
-                        .foregroundStyle(.secondary)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.42))
+                        .frame(width: 82, alignment: .leading)
+
                     Text(line.level.rawValue)
-                        .foregroundStyle(gearLogLevelColor(line.level))
-                        .frame(width: 44, alignment: .leading)
-                    Text(line.message)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(gearLogLevelBadgeForeground(line.level))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(gearLogLevelBadgeBackground(line.level), in: Capsule())
+                        .frame(width: 48, alignment: .center)
+
+                    if let subject = parsed.subject {
+                        Text(subject)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.cyan.opacity(0.95))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    }
+
+                    Text(parsed.body)
+                        .font(.system(.callout, design: .default))
                         .foregroundStyle(
-                            line.level == .info ? .primary : gearLogLevelColor(line.level)
+                            line.level == .info ? Color.white.opacity(0.90) : gearLogLevelColor(line.level)
                         )
                         .textSelection(.enabled)
+
+                    if !parsed.extraTags.isEmpty {
+                        ForEach(parsed.extraTags, id: \.self) { tag in
+                            Text(tag)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+
+                    Spacer(minLength: 0)
                 }
-                .font(.system(.callout, design: .monospaced))
+                .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
+                .listRowSeparator(.hidden)
+                .help(line.target ?? "")
                 .id(line.id)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .onChange(of: shown.last?.id) { _, last in
                 if tail.following, let last {
                     proxy.scrollTo(last, anchor: .bottom)
@@ -74,6 +110,43 @@ struct GearFlowList: View {
                 }
             }
         }
+    }
+
+    private func flowDisplayParts(_ line: GearLogLine) -> (subject: String?, body: String, extraTags: [String]) {
+        var subject = line.fields["gear"] ?? line.fields["device"] ?? line.fields["app"]
+        var body = line.message
+        if subject == nil, let colon = body.range(of: ": ") {
+            let prefix = String(body[..<colon.lowerBound])
+            if !prefix.isEmpty, prefix.count <= 20, !prefix.contains(" ") {
+                subject = prefix
+                body = String(body[colon.upperBound...])
+            }
+        }
+        let skipKeys: Set<String> = ["gear", "device", "app"]
+        let extra = line.fields
+            .filter { !skipKeys.contains($0.key) }
+            .sorted { $0.key < $1.key }
+            .prefix(4)
+            .map { "\($0.key)=\($0.value)" }
+        return (subject, body, extra)
+    }
+}
+
+private func gearLogLevelBadgeForeground(_ l: GearLogLevel) -> Color {
+    switch l {
+    case .error: .red
+    case .warn: .orange
+    case .info: .green.opacity(0.90)
+    case .debug, .trace: .white.opacity(0.55)
+    }
+}
+
+private func gearLogLevelBadgeBackground(_ l: GearLogLevel) -> Color {
+    switch l {
+    case .error: Color.red.opacity(0.18)
+    case .warn: Color.orange.opacity(0.18)
+    case .info: Color.green.opacity(0.14)
+    case .debug, .trace: Color.white.opacity(0.08)
     }
 }
 

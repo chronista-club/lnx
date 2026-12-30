@@ -62,7 +62,7 @@ fn log_file_に_stdout_と_stderr_を書く() {
         ],
         &home,
     );
-    let log = home.join("Library/Logs/lnx-server.log");
+    let log = home.join(".local/state/chronista/log/lnx-server.kdl.log");
     wait_for(&log, "で待ち受け");
     stop(&mut child);
     let text = wait_for(&log, "SIGTERM を受けたので止める");
@@ -98,9 +98,14 @@ fn config_が無ければ_state_dir_の設定を読む() {
     let text = wait_for(&log, "で待ち受け");
     stop(&mut child);
     assert!(
-        text.contains("名乗り \"lnx-startup-test\""),
+        text.contains(r#"名乗り \"lnx-startup-test\""#)
+            || text.contains("名乗り \"lnx-startup-test\""),
         "state dir の設定を読んでいない:\n{text}"
     );
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        club_kdl::Document::parse(line)
+            .unwrap_or_else(|e| panic!("KDL v2 パース失敗:\n{line}\nerr: {e}"));
+    }
     let _ = std::fs::remove_dir_all(&home);
 }
 

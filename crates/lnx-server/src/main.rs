@@ -61,24 +61,29 @@ struct Cli {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    // 何かを書く前に出力を向ける（色の判定も、最初の行もファイル側になる）
     let sandboxed = std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some();
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     if let Some(path) = &cli.log_file {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        log_file::redirect_stdio(&log_file::resolve_log_path(
-            path,
-            home.as_deref(),
-            sandboxed,
-        ))?;
+        let resolved = log_file::resolve_log_path(path, home.as_deref(), sandboxed);
+        let writer = lnx_server::kdl_log::RotatingLogWriter::open_default(&resolved)?;
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .event_format(lnx_server::kdl_log::KdlFormatter)
+            .with_writer(writer)
+            .init();
+    } else if std::io::stdout().is_terminal() {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(true)
+            .init();
+    } else {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .event_format(lnx_server::kdl_log::KdlFormatter)
+            .init();
     }
-
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        // 常駐（launchd）のログはファイルに出る。端末でなければ色の制御文字を入れない
-        .with_ansi(std::io::stdout().is_terminal())
-        .init();
 
     // 止める合図は最初に受け口を作る（待ち受けの前に届いても、落ちずに畳む）
     let mut sigterm = signal(SignalKind::terminate())?;

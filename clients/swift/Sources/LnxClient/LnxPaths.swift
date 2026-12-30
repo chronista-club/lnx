@@ -48,12 +48,19 @@ public enum LnxPaths {
 
     public static func serverLogURL(
         home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
-        sandboxed: Bool = isSandboxed()
+        sandboxed: Bool = isSandboxed(),
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
         if sandboxed {
-            return appGroupDirectory(home: home).appendingPathComponent("Logs/lnx-server.log")
+            return appGroupDirectory(home: home).appendingPathComponent("log/lnx-server.kdl.log")
         }
-        return home.appendingPathComponent("Library/Logs/lnx-server.log")
+        if let dir = environment["CHRONISTA_LOG_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent("lnx-server.kdl.log")
+        }
+        if let xdg = environment["XDG_STATE_HOME"], !xdg.isEmpty {
+            return URL(fileURLWithPath: xdg, isDirectory: true).appendingPathComponent("chronista/log/lnx-server.kdl.log")
+        }
+        return home.appendingPathComponent(".local/state/chronista/log/lnx-server.kdl.log")
     }
 
     /// `LNX_ENDPOINT_PATH` があれば最優先し、無ければ標準パスと macOS App Group パスのうち
