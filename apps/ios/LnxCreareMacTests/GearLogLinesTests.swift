@@ -117,4 +117,42 @@ struct GearLogLinesTests {
         #expect(gearLogMatches(clock, query: "keystage"))
         #expect(!gearLogMatches(clock, query: "maru"))
     }
+
+    @Test("Chronista 共通 KDL v2 形式の 1 行ログを構造化パースできる")
+    func parsesChronistaKdlLogLine() throws {
+        let raw = #"info ts="2026-12-30T07:00:14.927Z" service="lnx-server" target="lnx_server::advertise" fullname="lnx-mac._lnx._udp.local." "mdns: service announced""#
+        let line = try #require(parseGearLogLine(raw, id: 30))
+        #expect(line.level == .info)
+        #expect(line.target == "lnx_server::advertise")
+        #expect(line.message == "mdns: service announced")
+        #expect(line.fields["fullname"] == "lnx-mac._lnx._udp.local.")
+        #expect(line.fields["ts"] == nil)
+        #expect(line.fields["service"] == nil)
+        #expect(!isGearTraceLine(line))
+    }
+
+    @MainActor
+    @Test("GearLogViewModel の開閉状態と表示設定を UserDefaults へ保存・復元する")
+    func liveDockStatePersistsAcrossViewModelInstances() throws {
+        let suite = "lnx.tests.liveDock.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let initial = GearLogViewModel(defaults: defaults)
+        #expect(initial.dockExpanded == true)
+        #expect(initial.tab == .flow)
+        #expect(initial.hideLibrary == true)
+        #expect(initial.hideClock == true)
+
+        initial.dockExpanded = false
+        initial.tab = .trace
+        initial.hideLibrary = false
+        initial.hideClock = false
+
+        let restored = GearLogViewModel(defaults: defaults)
+        #expect(restored.dockExpanded == false)
+        #expect(restored.tab == .trace)
+        #expect(restored.hideLibrary == false)
+        #expect(restored.hideClock == false)
+    }
 }

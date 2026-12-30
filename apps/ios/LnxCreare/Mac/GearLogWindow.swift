@@ -21,12 +21,36 @@ enum GearLogTab: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class GearLogViewModel {
-    let tail = GearLogTail()
-    var tab: GearLogTab = .flow
+    nonisolated static let dockExpandedKey = "lnx.liveDock.expanded"
+    nonisolated static let tabKey = "lnx.liveDock.tab"
+    nonisolated static let hideLibraryKey = "lnx.liveDock.hideLibrary"
+    nonisolated static let hideClockKey = "lnx.liveDock.hideClock"
+
+    let tail: GearLogTail
+    var tab: GearLogTab {
+        didSet { defaults.set(tab.rawValue, forKey: Self.tabKey) }
+    }
     var query = ""
-    var hideLibrary = true
-    var hideClock = true
-    var dockExpanded = true
+    var hideLibrary: Bool {
+        didSet { defaults.set(hideLibrary, forKey: Self.hideLibraryKey) }
+    }
+    var hideClock: Bool {
+        didSet { defaults.set(hideClock, forKey: Self.hideClockKey) }
+    }
+    var dockExpanded: Bool {
+        didSet { defaults.set(dockExpanded, forKey: Self.dockExpandedKey) }
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard, tail: GearLogTail? = nil) {
+        self.defaults = defaults
+        self.tail = tail ?? GearLogTail()
+        self.tab = defaults.string(forKey: Self.tabKey).flatMap(GearLogTab.init(rawValue:)) ?? .flow
+        self.hideLibrary = (defaults.object(forKey: Self.hideLibraryKey) as? Bool) ?? true
+        self.hideClock = (defaults.object(forKey: Self.hideClockKey) as? Bool) ?? true
+        self.dockExpanded = (defaults.object(forKey: Self.dockExpandedKey) as? Bool) ?? true
+    }
 }
 
 private let gearTimeFormatter: DateFormatter = {
