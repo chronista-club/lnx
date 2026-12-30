@@ -1,10 +1,12 @@
 #if os(macOS)
 import Foundation
 
-// lnx-server のログ（~/Library/Logs/lnx-server.log）を「流れ」と「MIDI トレース」に分けて読む純粋計算層（[calculations]）。
-// 行の形（tracing の fmt、ANSI なし）:
+// lnx-server のログ（~/.local/state/chronista/log/lnx-server.kdl.log）を「流れ」と「MIDI トレース」に分けて読む純粋計算層（[calculations]）。
+// 新形式（Chronista 共通 1 行 KDL v2）:
+//   info ts="2026-12-30T06:14:00.123Z" service="lnx-server" target="lnx_server::gear::runtime" "keystage: plugged in"
+//   info ts="2026-12-30T06:14:00.456Z" service="lnx-server" target="lnx_trace" dir="dev→app" device="lpd8" app="vp" kind="cc" "FWD | B7 4F 1F"
+// 旧形式（tracing の fmt、後方互換フォールバック）:
 //   2026-11-27T06:32:11.558367Z  INFO lnx_server::gear::runtime: keystage: plugged in
-//   2026-11-27T14:36:49.093712Z  INFO lnx_trace: FWD | B7 4F 1F dir="dev→app" device=lpd8 app=vp port=LPD8 mk2 kind="cc"
 
 enum GearLogLevel: String, Sendable, Equatable {
     case trace = "TRACE"
@@ -47,6 +49,157 @@ private func isTargetToken(_ candidate: Substring) -> Bool {
 }
 
 func parseGearLogLine(_ raw: String, id: Int) -> GearLogLine? {
+    if let kdl = parseKdlLogLine(raw, id: id) {
+        return kdl
+    }
+    return parseLegacyTextLogLine(raw, id: id)
+}
+
+/// Chronista 共通 1 行 KDL v2 レコードを構造化パースする。
+/// 例: `info ts="2026-12-30T06:14:00.123Z" service="lnx-server" target="lnx_trace" dir="dev→app" "FWD | ..."`
+private func parseKdlLogLine(_ raw: String, id: Int) -> GearLogLine? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+
+    let headParts = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+    guard headParts.count == 2 else { return nil }
+    let level: GearLogLevel
+    switch headParts[0].lowercased() {
+    case "trace": level = .trace
+    case "debug": level = .debug
+    case "info": level = .info
+    case "warn": level = .warn
+    case "error": level = .error
+    default: return nil
+    }
+
+    var idx = headParts[1].startIndex
+    let end = headParts[1].endIndex
+    let rest = headParts[1]
+
+    var fields: [String: String] = [:]
+    var positionalArgs: [String] = []
+
+    func skipSpaces() {
+        while idx < end, rest[idx] == " " || rest[idx] == "\t" {
+            idx = rest.index(after: idx)
+        }
+    }
+
+    func readQuotedString() -> String? {
+        guard idx < end, rest[idx] == "\"" else { return nil }
+        idx = rest.index(after: idx)
+        var out = ""
+        while idx < end {
+            let ch = rest[idx]
+            idx = rest.index(after: idx)
+            if ch == "\"" {
+                return out
+            }
+            if ch == "\\" {
+                guard idx < end else { return nil }
+                let esc = rest[idx]
+                idx = rest.index(after: idx)
+                switch esc {
+                case "n": out.append("\n")
+                case "r": out.append("\r")
+                case "t": out.append("\t")
+                case "\"": out.append("\"")
+                case "\\": out.append("\\")
+                case "u":
+                    if idx < end, rest[idx] == "{" {
+                        idx = rest.index(after: idx)
+                        var hex = ""
+                        while idx < end, rest[idx] != "}" {
+                            hex.append(rest[idx])
+                            idx = rest.index(after: idx)
+                        }
+                        if idx < end, rest[idx] == "}" {
+                            idx = rest.index(after: idx)
+                        }
+                        if let code = UInt32(hex, radix: 16), let scalar = UnicodeScalar(code) {
+                            out.append(Character(scalar))
+                        }
+                    }
+                default:
+                    out.append(esc)
+                }
+            } else {
+                out.append(ch)
+            }
+        }
+        return nil
+    }
+
+    func readBareToken(stopAtEquals: Bool) -> String {
+        let start = idx
+        while idx < end {
+            let ch = rest[idx]
+            if ch == " " || ch == "\t" || (stopAtEquals && ch == "=") {
+                break
+            }
+            idx = rest.index(after: idx)
+        }
+        return String(rest[start..<idx])
+    }
+
+    while true {
+        skipSpaces()
+        if idx >= end { break }
+        if rest[idx] == "\"" {
+            guard let s = readQuotedString() else { return nil }
+            if idx < end, rest[idx] == "=" {
+                idx = rest.index(after: idx)
+                let val: String
+                if idx < end, rest[idx] == "\"" {
+                    guard let v = readQuotedString() else { return nil }
+                    val = v
+                } else {
+                    val = readBareToken(stopAtEquals: false)
+                }
+                fields[s] = val
+            } else {
+                positionalArgs.append(s)
+            }
+        } else {
+            let token = readBareToken(stopAtEquals: true)
+            if token.isEmpty { break }
+            if idx < end, rest[idx] == "=" {
+                idx = rest.index(after: idx)
+                let val: String
+                if idx < end, rest[idx] == "\"" {
+                    guard let v = readQuotedString() else { return nil }
+                    val = v
+                } else {
+                    val = readBareToken(stopAtEquals: false)
+                }
+                fields[token] = val
+            } else {
+                positionalArgs.append(token)
+            }
+        }
+    }
+
+    guard let tsStr = fields.removeValue(forKey: "ts"),
+          let time = parseGearLogTime(tsStr)
+    else {
+        return nil
+    }
+    _ = fields.removeValue(forKey: "service")
+    let target = fields.removeValue(forKey: "target")
+    let message = positionalArgs.first ?? ""
+
+    return GearLogLine(
+        id: id,
+        time: time,
+        level: level,
+        target: target,
+        message: message,
+        fields: fields
+    )
+}
+
+private func parseLegacyTextLogLine(_ raw: String, id: Int) -> GearLogLine? {
     let parts = raw.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
     guard parts.count == 2, let time = parseGearLogTime(String(parts[0])) else { return nil }
     let rest = parts[1].drop { $0 == " " }

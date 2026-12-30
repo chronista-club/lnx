@@ -11,6 +11,7 @@ pub mod field_hub;
 pub mod gear;
 pub mod heartbeat;
 pub mod identity;
+pub mod kdl_log;
 pub mod log_file;
 pub mod registry;
 pub mod serve;

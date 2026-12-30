@@ -15,7 +15,7 @@
     <array>
         <string>lnx-server</string>
         <string>--log-file</string>
-        <string>~/Library/Logs/lnx-server.log</string>
+        <string>~/.local/state/chronista/log/lnx-server.kdl.log</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

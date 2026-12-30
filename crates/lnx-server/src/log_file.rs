@@ -12,14 +12,53 @@ pub fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// App Sandbox 内かつ既定の `~/Library/Logs/lnx-server.log` 指定時は、
-/// メインアプリ（LnxCreare）のログビューアからも読めるよう共有 App Group 配下の `Logs/lnx-server.log` に向ける。
+/// 既定の Chronista 共通ログパス（`lnx-server.kdl.log`）を解決する。
+/// - App Sandbox 内: App Group 配下の `log/lnx-server.kdl.log`
+/// - 非 Sandbox: `CHRONISTA_LOG_DIR` → `XDG_STATE_HOME/chronista/log` → `~/.local/state/chronista/log`
+pub fn resolve_default_kdl_log_path(
+    home: Option<&Path>,
+    xdg_state_home: Option<&Path>,
+    chronista_log_dir: Option<&Path>,
+    sandboxed: bool,
+) -> Option<PathBuf> {
+    if sandboxed {
+        return home
+            .map(|h| crate::identity::app_group_dir_for_home(h).join("log/lnx-server.kdl.log"));
+    }
+    if let Some(dir) = chronista_log_dir.filter(|p| !p.as_os_str().is_empty()) {
+        return Some(dir.join("lnx-server.kdl.log"));
+    }
+    if let Some(xdg) = xdg_state_home.filter(|p| !p.as_os_str().is_empty()) {
+        return Some(xdg.join("chronista/log/lnx-server.kdl.log"));
+    }
+    home.map(|h| h.join(".local/state/chronista/log/lnx-server.kdl.log"))
+}
+
+/// App Sandbox 内かつ既定のログパス指定時は、
+/// メインアプリ（LnxCreare）のログビューアからも読めるよう共有 App Group 配下に向ける。
 pub fn resolve_log_path(path: &Path, home: Option<&Path>, sandboxed: bool) -> PathBuf {
+    let is_legacy_default = path == Path::new("~/Library/Logs/lnx-server.log");
+    let is_chronista_default = path == Path::new("~/.local/state/chronista/log/lnx-server.kdl.log");
     if sandboxed
-        && path == Path::new("~/Library/Logs/lnx-server.log")
+        && (is_legacy_default || is_chronista_default)
         && let Some(home) = home
     {
-        return crate::identity::app_group_dir_for_home(home).join("Logs/lnx-server.log");
+        return crate::identity::app_group_dir_for_home(home).join("log/lnx-server.kdl.log");
+    }
+    if !sandboxed
+        && (is_legacy_default || is_chronista_default)
+        && let Some(resolved) = resolve_default_kdl_log_path(
+            home,
+            std::env::var_os("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .as_deref(),
+            std::env::var_os("CHRONISTA_LOG_DIR")
+                .map(PathBuf::from)
+                .as_deref(),
+            false,
+        )
+    {
+        return resolved;
     }
     expand_home(path, home)
 }
@@ -80,7 +119,7 @@ mod tests {
                 true
             ),
             PathBuf::from(
-                "/Users/makomac/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/Logs/lnx-server.log"
+                "/Users/makomac/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/log/lnx-server.kdl.log"
             )
         );
         assert_eq!(
@@ -89,7 +128,7 @@ mod tests {
                 Some(Path::new("/Users/makomac")),
                 false
             ),
-            PathBuf::from("/Users/makomac/Library/Logs/lnx-server.log")
+            PathBuf::from("/Users/makomac/.local/state/chronista/log/lnx-server.kdl.log")
         );
     }
 }
