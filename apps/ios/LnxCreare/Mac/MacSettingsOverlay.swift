@@ -255,25 +255,28 @@ struct MacSettingsOverlay: View {
                         label: "Bundle ID",
                         value: Bundle.main.bundleIdentifier ?? "tech.anycreative.lnx"
                     )
-                    Divider().overlay(Color.white.opacity(0.06))
-                    HStack {
-                        Text(L10n.tr(lang, en: "Software Updates", ja: "アップデート", de: "Updates"))
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        if let available = updater.availableUpdateVersion {
-                            Button(L10n.updateAvailablePill(available, in: lang)) {
-                                updater.checkForUpdates()
+                    if updater.isAvailable || updater.availableUpdateVersion != nil {
+                        Divider().overlay(Color.white.opacity(0.06))
+                        HStack {
+                            Text(L10n.tr(lang, en: "Software Updates", ja: "アップデート", de: "Updates"))
+                                .font(.callout)
+                                .foregroundStyle(.white.opacity(0.75))
+                            Spacer()
+                            if let available = updater.availableUpdateVersion {
+                                Button(L10n.updateAvailablePill(available, in: lang)) {
+                                    updater.checkForUpdates()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.green)
+                                .controlSize(.regular)
+                            } else {
+                                Button(L10n.tr(lang, en: "Check for Updates…", ja: "アップデートを確認…", de: "Nach Updates suchen…")) {
+                                    updater.checkForUpdates()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.regular)
+                                .disabled(!updater.canCheckForUpdates)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.green)
-                            .controlSize(.regular)
-                        } else {
-                            Button(L10n.tr(lang, en: "Check for Updates…", ja: "アップデートを確認…", de: "Nach Updates suchen…")) {
-                                updater.checkForUpdates()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
                         }
                     }
                 }

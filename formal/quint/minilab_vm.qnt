@@ -1,5 +1,5 @@
 // Action: mem_1CiTQercLpu5Vex4Qt4WcC
-// Spec: docs/spec/13-minilab-gear-vm.md (REQ-MLAB-001, REQ-MLAB-002)
+// Spec: docs/spec/08-minilab-gear-vm.md (REQ-MLAB-001, REQ-MLAB-002)
 // Arturia MiniLab mkII Gear VM (クッション①) のマルチステップ有限状態機械モデル。
 // 4つの設計規則（Relative モード尊重・ch10 パッド/ch1 鍵盤分離・メモリリコール時の LED/Note 再同期・Quiesce 全消灯）を
 // 1つずつ外した比較モードで、状態遷移列から反例（Invariant violated）が検出されることを検証する。
@@ -295,7 +295,7 @@ module minilabVmModel {
     state.encVal <= 127,
   }
 
-  // 6 個の決定的シナリオテスト
+  // 7 個の決定的シナリオテスト
   run relEncoderSingleTickTest = init
     .then(all { state' = applyRelEncoderTick(state, 63) })
     .expect(and {

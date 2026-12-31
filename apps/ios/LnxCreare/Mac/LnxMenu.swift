@@ -64,15 +64,6 @@ struct LnxMenu: View {
                 Icon.menuImage(.appWindow)
             }
         }
-        Button {
-            show(LnxWindow.console)
-        } label: {
-            Label {
-                Text(L10n.surfaceConsoleButton(lang))
-            } icon: {
-                Icon.menuImage(.waveform)
-            }
-        }
         if model.tracing {
             Button {
                 logs.tab = .trace
@@ -89,7 +80,7 @@ struct LnxMenu: View {
                 model.stopTrace()
             }
         } else {
-            Button(L10n.tr(lang, en: "Start MIDI Trace", ja: "MIDI トレースを開始（開発用）", de: "MIDI-Trace starten")) {
+            Button(L10n.tr(lang, en: "Start MIDI Trace", ja: "MIDI トレースを開始", de: "MIDI-Trace starten")) {
                 model.startTrace()
                 logs.tab = .trace
                 logs.dockExpanded = true

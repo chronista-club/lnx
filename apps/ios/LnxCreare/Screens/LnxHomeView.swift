@@ -5,7 +5,6 @@ struct LnxHomeView: View {
     let supervisor: LinkSupervisor
     private var langSettings: LanguageSettings { .shared }
     @State private var showingGearRack = false
-    @State private var showingSurfaceConsole = false
     #if os(macOS)
     @State private var offeringPairing = false
     #else
@@ -22,10 +21,6 @@ struct LnxHomeView: View {
                 Button(L10n.pairIPadButton(lang)) { offeringPairing = true }
                     .accessibilityIdentifier("home.pairIPad")
                 #endif
-                Button(L10n.surfaceConsoleButton(lang)) { showingSurfaceConsole = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .accessibilityIdentifier("home.surfaceConsole")
                 Button("Gear & Rack") { showingGearRack = true }
                     .accessibilityIdentifier("home.gearRack")
             }
@@ -59,10 +54,6 @@ struct LnxHomeView: View {
         }
         .sheet(isPresented: $showingGearRack) {
             GearRackView { showingGearRack = false }
-                .preferredColorScheme(.dark)
-        }
-        .sheet(isPresented: $showingSurfaceConsole) {
-            GearSurfaceConsoleView(target: supervisor.target) { showingSurfaceConsole = false }
                 .preferredColorScheme(.dark)
         }
         #if os(macOS)
@@ -165,7 +156,7 @@ struct LnxHomeView: View {
                 .foregroundStyle(.white.opacity(0.4))
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.tr(lang, en: "Servers on Stage", ja: "場にいるサーバ", de: "Server im Raum"))
+                Text(L10n.tr(lang, en: "Field Servers", ja: "フィールドサーバ", de: "Feld-Server"))
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.5))
                 ForEach(supervisor.servers) { server in

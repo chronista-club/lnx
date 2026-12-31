@@ -117,52 +117,118 @@ struct ConsoleSurfaceTests {
         }
     }
 
-    @Test("BLE 証明書由来 HMAC-SHA256 が正当な署名を検証し、別証明書・期限切れ・リプレイを拒否する")
+    @Test("BLE ペアリングトークン由来 HKDF HMAC-SHA256 が正当な署名を検証し、別トークン・空トークン・別証明書・期限切れ・リプレイを拒否する")
     func bleHmacVerifierEnforcesCertKeySkewAndReplayGuard() throws {
         let certA = Data("server-leaf-cert-der-A".utf8)
         let certB = Data("server-leaf-cert-der-B".utf8)
+        let tokenA = "pair-secret-A"
         let body = Data(#"{"prompt":"track 1 +3dB"}"#.utf8)
         let now: Int64 = 1_797_000_000_000
 
         let env = BleReplayVerifier.sign(
             payload: body,
             serverName: "lnx-mac",
+            pairingToken: tokenA,
             certificateDER: certA,
             timestampMs: now,
             nonce: "nonce-1"
         )
 
         var verifier = BleReplayVerifier(maxSkewMs: 60_000)
-        let verified = try verifier.verify(env, expectedServerName: "lnx-mac", certificateDER: certA, nowMs: now + 500)
+        let verified = try verifier.verify(
+            env,
+            expectedServerName: "lnx-mac",
+            pairingToken: tokenA,
+            certificateDER: certA,
+            nowMs: now + 500
+        )
         #expect(verified == body)
 
         // 同じ nonce の再送（リプレイ攻撃）を拒否
         #expect(throws: BleSecurityError.replayDetected) {
-            _ = try verifier.verify(env, expectedServerName: "lnx-mac", certificateDER: certA, nowMs: now + 600)
+            _ = try verifier.verify(
+                env,
+                expectedServerName: "lnx-mac",
+                pairingToken: tokenA,
+                certificateDER: certA,
+                nowMs: now + 600
+            )
         }
 
-        // 別の証明書（未ペアリング第三者）を拒否
+        // 同じ公開証明書 DER でも別トークン（未ペアリング第三者）は拒否
+        let wrongToken = BleReplayVerifier.sign(
+            payload: body,
+            serverName: "lnx-mac",
+            pairingToken: "wrong-token",
+            certificateDER: certA,
+            timestampMs: now,
+            nonce: "nonce-wrong-token"
+        )
+        #expect(throws: BleSecurityError.invalidSignature) {
+            _ = try verifier.verify(
+                wrongToken,
+                expectedServerName: "lnx-mac",
+                pairingToken: tokenA,
+                certificateDER: certA,
+                nowMs: now
+            )
+        }
+
+        // 空トークンでの署名・検証を拒否
+        let emptyToken = BleReplayVerifier.sign(
+            payload: body,
+            serverName: "lnx-mac",
+            pairingToken: "",
+            certificateDER: certA,
+            timestampMs: now,
+            nonce: "nonce-empty-token"
+        )
+        #expect(throws: BleSecurityError.invalidSignature) {
+            _ = try verifier.verify(
+                emptyToken,
+                expectedServerName: "lnx-mac",
+                pairingToken: "",
+                certificateDER: certA,
+                nowMs: now
+            )
+        }
+
+        // 別の証明書（別サーバ）を拒否
         let rogue = BleReplayVerifier.sign(
             payload: body,
             serverName: "lnx-mac",
+            pairingToken: tokenA,
             certificateDER: certB,
             timestampMs: now,
             nonce: "nonce-2"
         )
         #expect(throws: BleSecurityError.invalidSignature) {
-            _ = try verifier.verify(rogue, expectedServerName: "lnx-mac", certificateDER: certA, nowMs: now)
+            _ = try verifier.verify(
+                rogue,
+                expectedServerName: "lnx-mac",
+                pairingToken: tokenA,
+                certificateDER: certA,
+                nowMs: now
+            )
         }
 
         // 時刻窓外の古いパケットを拒否
         let stale = BleReplayVerifier.sign(
             payload: body,
             serverName: "lnx-mac",
+            pairingToken: tokenA,
             certificateDER: certA,
             timestampMs: now - 120_000,
             nonce: "nonce-3"
         )
         #expect(throws: BleSecurityError.expiredTimestamp) {
-            _ = try verifier.verify(stale, expectedServerName: "lnx-mac", certificateDER: certA, nowMs: now)
+            _ = try verifier.verify(
+                stale,
+                expectedServerName: "lnx-mac",
+                pairingToken: tokenA,
+                certificateDER: certA,
+                nowMs: now
+            )
         }
     }
 

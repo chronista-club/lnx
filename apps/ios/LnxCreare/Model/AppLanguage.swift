@@ -264,9 +264,9 @@ enum L10n {
     static func emptyRemoteServers(_ lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "No remote stage servers registered yet",
-            ja: "登録されている他のサーバはありません",
-            de: "Noch keine weiteren Stage-Server registriert"
+            en: "No active field servers found",
+            ja: "稼働中のフィールドサーバはありません",
+            de: "Keine aktiven Feld-Server gefunden"
         )
     }
 
@@ -365,9 +365,9 @@ enum L10n {
     static func remotePlaceholder(kind: String, in lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "Connected stage endpoint (\(kind)). Dedicated surface view will appear here.",
-            ja: "この窓はまだ素通し。ここに \(kind) の画面が入る",
-            de: "Verbundener Stage-Endpunkt (\(kind)). Die Detailansicht erscheint hier."
+            en: "Connected field server (\(kind)).",
+            ja: "接続中のフィールドサーバ（\(kind)）",
+            de: "Verbundener Feld-Server (\(kind))."
         )
     }
 }

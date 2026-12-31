@@ -59,4 +59,4 @@ flowchart LR
 
 ## Status log
 
-- 2026-12-26: 初版作成（Draft、`mem_1CiN6wRQPuUo5ZvpdtYmCa`）。
+- 2026-12-26: 初版作成・実装・Santa 敵対的レビュー通過に伴い Active 昇格（`mem_1CiN6wRQPuUo5ZvpdtYmCa`）。

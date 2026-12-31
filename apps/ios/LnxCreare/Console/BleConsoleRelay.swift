@@ -207,6 +207,7 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
     private var verifier = BleReplayVerifier()
     private var serverName: String?
     private var certificateDER: Data?
+    private var pairingToken: String?
     private var loopTask: Task<Void, Never>?
     private var bleOutboundQueue: [(kind: String, chunks: [Data])] = []
     private var bleDrainTask: Task<Void, Never>?
@@ -253,7 +254,7 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func refreshLocalIdentity() async {
-        guard serverName == nil || certificateDER == nil else { return }
+        guard serverName == nil || certificateDER == nil || pairingToken == nil else { return }
         do {
             let conn = try await withTimeout(seconds: 2, onLateSuccess: { await $0.disconnect() }) {
                 try await UnisonClient.connect(to: .localDaemon(port: LnxDefaults.localPort), trust: .skipVerify)
@@ -265,9 +266,13 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
                 try await ch.request(GetPairing())
             }
             await conn.disconnect()
-            if let code = try? PairingCode(parsing: info.url) {
+            if let code = try? PairingCode(parsing: info.url),
+               let token = code.token,
+               !token.isEmpty
+            {
                 self.serverName = code.serverName
                 self.certificateDER = code.certificate
+                self.pairingToken = token
             }
         } catch {
             // lnx-server 起動前は次のループで再試行
@@ -374,7 +379,13 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func configureBleAdvertisingIfReady() {
-        guard let pm = peripheralManager, pm.state == .poweredOn, !bleAdvertising, let serverName else { return }
+        guard let pm = peripheralManager,
+              pm.state == .poweredOn,
+              !bleAdvertising,
+              let serverName,
+              let pairingToken,
+              !pairingToken.isEmpty
+        else { return }
         let writeChar = CBMutableCharacteristic(
             type: BleConsoleUUIDs.commandWrite,
             properties: [.write, .writeWithoutResponse],
@@ -447,13 +458,18 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func consumeBleChunk(_ chunk: Data) async {
-        guard let serverName, let certificateDER else { return }
+        guard let serverName,
+              let certificateDER,
+              let pairingToken,
+              !pairingToken.isEmpty
+        else { return }
         guard let assembled = try? reassembler.push(chunk) else { return }
         guard let signed = try? JSONDecoder().decode(BleSignedEnvelope.self, from: assembled) else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard let verifiedBytes = try? verifier.verify(
             signed,
             expectedServerName: serverName,
+            pairingToken: pairingToken,
             certificateDER: certificateDER,
             nowMs: nowMs
         ),
@@ -616,8 +632,8 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
 }
 #else
 /// iPhone / iPad 側 BLE セントラル:
-/// Wi-Fi ルーターが無い現場でも、QR ペアリング済みの Mac (`PinStore` に証明書があるサーバ名) を
-/// Bluetooth で自動発見し、証明書由来 HMAC-SHA256 署名付きで Surface 同期・音声指示を行う。
+/// Wi-Fi ルーターが無い現場でも、QR ペアリング済みの Mac (`PinStore` に証明書とペアリングトークンがあるサーバ名) を
+/// Bluetooth で自動発見し、ペアリングトークン由来 HKDF HMAC-SHA256 署名付きで Surface 同期・音声指示を行う。
 @MainActor
 @Observable
 final class BleConsoleCentralClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
@@ -651,7 +667,9 @@ final class BleConsoleCentralClient: NSObject, CBCentralManagerDelegate, CBPerip
               let peripheral,
               let writeChar,
               let serverName = matchedServerName,
-              let cert = pins.certificate(for: serverName)
+              let cert = pins.certificate(for: serverName),
+              let token = pins.token(for: serverName),
+              !token.isEmpty
         else {
             throw URLError(.notConnectedToInternet)
         }
@@ -660,6 +678,7 @@ final class BleConsoleCentralClient: NSObject, CBCentralManagerDelegate, CBPerip
         let envelope = BleReplayVerifier.sign(
             payload: body,
             serverName: serverName,
+            pairingToken: token,
             certificateDER: cert,
             timestampMs: nowMs
         )
@@ -716,7 +735,9 @@ final class BleConsoleCentralClient: NSObject, CBCentralManagerDelegate, CBPerip
         Task { @MainActor in
             guard self.peripheral == nil,
                   let name = advName,
-                  self.pins.certificate(for: name) != nil
+                  self.pins.certificate(for: name) != nil,
+                  let token = self.pins.token(for: name),
+                  !token.isEmpty
             else { return }
             self.matchedServerName = name
             self.peripheral = peripheral

@@ -324,10 +324,12 @@ fn spawn_idle_identify_probe(
         });
 }
 
+const SYSEX_SEND_TIMEOUT: Duration = Duration::from_secs(3);
+const SYSEX_FLUSH_GRACE: Duration = Duration::from_millis(100);
+
 struct SysExSend {
     request: coremidi_sys::MIDISysexSendRequest,
     _bytes: Vec<u8>,
-    _permit: InFlight,
     done: mpsc::Sender<()>,
 }
 unsafe extern "C" fn sysex_completed(request: *mut coremidi_sys::MIDISysexSendRequest) {
@@ -335,7 +337,30 @@ unsafe extern "C" fn sysex_completed(request: *mut coremidi_sys::MIDISysexSendRe
     let context = unsafe { Box::from_raw((*request).completionRefCon.cast::<SysExSend>()) };
     let _ = context.done.send(());
 }
+fn await_sysex_completion(
+    completed: &mpsc::Receiver<()>,
+    timeout: Duration,
+    flush_grace: Duration,
+    on_timeout_flush: impl FnOnce(),
+) -> anyhow::Result<()> {
+    match completed.recv_timeout(timeout) {
+        Ok(()) => Ok(()),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            anyhow::bail!("SysEx completion lost")
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            on_timeout_flush();
+            match completed.recv_timeout(flush_grace) {
+                Ok(()) => Ok(()),
+                Err(_) => anyhow::bail!("SysEx completion timed out after {timeout:?}"),
+            }
+        }
+    }
+}
 fn send_sysex(destination: u32, bytes: Vec<u8>, permit: InFlight) -> anyhow::Result<()> {
+    // InFlight permit はスタック上に置き、タイムアウト時でも IoFence を確実に解放する。
+    // SysExSend の Box は CoreMIDI が参照するため解放せず、sysex_completed に所有権を委ねる（UAF 防止）。
+    let _permit = permit;
     let (done, completed) = mpsc::channel();
     let mut context = Box::new(SysExSend {
         request: coremidi_sys::MIDISysexSendRequest {
@@ -348,7 +373,6 @@ fn send_sysex(destination: u32, bytes: Vec<u8>, permit: InFlight) -> anyhow::Res
             completionRefCon: std::ptr::null_mut(),
         },
         _bytes: bytes,
-        _permit: permit,
         done,
     });
     context.request.completionRefCon = (&mut *context as *mut SysExSend).cast();
@@ -361,10 +385,14 @@ fn send_sysex(destination: u32, bytes: Vec<u8>, permit: InFlight) -> anyhow::Res
         }
         anyhow::bail!("MIDISendSysex status {status}");
     }
-    completed
-        .recv()
-        .map_err(|_| anyhow::anyhow!("SysEx completion lost"))?;
-    Ok(())
+    await_sysex_completion(
+        &completed,
+        SYSEX_SEND_TIMEOUT,
+        SYSEX_FLUSH_GRACE,
+        || unsafe {
+            let _ = coremidi_sys::MIDIFlushOutput(destination);
+        },
+    )
 }
 fn fault(runtime: &Shared, fence: &IoFence, message: String) {
     runtime
@@ -718,9 +746,17 @@ impl Drop for NativeBridge {
             let _ = worker.join();
         }
         // Graceful service shutdown also disconnects outstanding Keystage modes.
-        // The callback signals completion before dropping its permit; wait for that tail.
-        while !self.fence.is_idle() {
-            thread::sleep(std::time::Duration::from_millis(1));
+        // The callback signals completion before dropping its permit; bound the wait so a lost OS callback cannot hang shutdown.
+        let wait_deadline = Instant::now() + SYSEX_SEND_TIMEOUT;
+        while !self.fence.is_idle() && Instant::now() < wait_deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        if !self.fence.is_idle() {
+            tracing::warn!(
+                "{}: IoFence still busy after {:?} during bridge close; continuing shutdown",
+                self.fence.gear_id,
+                SYSEX_SEND_TIMEOUT
+            );
         }
         let needs_finalization = !self
             .finalizers
@@ -1221,4 +1257,71 @@ pub fn start_notify_thread() -> bool {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lnx_protocol::Broker;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn await_sysex_completion_handles_immediate_grace_and_timeout_releasing_fence() {
+        // 1. Immediate completion
+        let (tx, rx) = mpsc::channel();
+        tx.send(()).unwrap();
+        let flushed = AtomicBool::new(false);
+        await_sysex_completion(
+            &rx,
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            || {
+                flushed.store(true, Ordering::SeqCst);
+            },
+        )
+        .unwrap();
+        assert!(!flushed.load(Ordering::SeqCst));
+
+        // 2. Completion arrives during flush grace
+        let (tx2, rx2) = mpsc::channel();
+        let flushed2 = AtomicBool::new(false);
+        await_sysex_completion(
+            &rx2,
+            Duration::from_millis(5),
+            Duration::from_millis(50),
+            || {
+                flushed2.store(true, Ordering::SeqCst);
+                let _ = tx2.send(());
+            },
+        )
+        .unwrap();
+        assert!(flushed2.load(Ordering::SeqCst));
+
+        // 3. Lost callback times out after flush grace and drops InFlight permit so IoFence becomes idle
+        let mut broker = Broker::new("test");
+        broker.register_session("s1", "ladyland").unwrap();
+        broker.add_gear("key", "keystage", true);
+        broker.enable("key", "s1", 0, false).unwrap();
+        let lease = broker.gears["key"].lease.clone().unwrap();
+        let fence = IoFence::new("key".into(), lease);
+        let permit = fence.begin(&broker).unwrap();
+        assert!(!fence.is_idle());
+
+        let (_tx3, rx3) = mpsc::channel();
+        let flushed3 = AtomicBool::new(false);
+        let result = {
+            let _permit = permit;
+            await_sysex_completion(
+                &rx3,
+                Duration::from_millis(10),
+                Duration::from_millis(10),
+                || {
+                    flushed3.store(true, Ordering::SeqCst);
+                },
+            )
+        };
+        assert!(result.is_err());
+        assert!(flushed3.load(Ordering::SeqCst));
+        assert!(fence.is_idle());
+    }
 }

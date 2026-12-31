@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-// MARK: - BLE Chunked Framing & Certificate-derived HMAC-SHA256 Security (design 05)
+// MARK: - BLE Chunked Framing & Pairing-Token HKDF HMAC-SHA256 Security (design 05)
 
 enum BleSecurityError: Error, Equatable, Sendable {
     case payloadTooLarge
@@ -119,9 +119,13 @@ struct BleReplayVerifier: Sendable {
         self.maxRememberedNonces = maxRememberedNonces
     }
 
-    private static func deriveKey(from certificateDER: Data) -> SymmetricKey {
-        let digest = SHA256.hash(data: certificateDER)
-        return SymmetricKey(data: Data(digest))
+    private static func deriveKey(pairingToken: String, certificateDER: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(pairingToken.utf8)),
+            salt: certificateDER,
+            info: Data("lnx-ble-console-v2".utf8),
+            outputByteCount: 32
+        )
     }
 
     private static func signingInput(
@@ -160,12 +164,13 @@ struct BleReplayVerifier: Sendable {
     static func sign(
         payload: Data,
         serverName: String,
+        pairingToken: String,
         certificateDER: Data,
         timestampMs: Int64,
         nonce: String = UUID().uuidString
     ) -> BleSignedEnvelope {
         let payloadBase64 = payload.base64EncodedString()
-        let key = deriveKey(from: certificateDER)
+        let key = deriveKey(pairingToken: pairingToken, certificateDER: certificateDER)
         let mac = HMAC<SHA256>.authenticationCode(
             for: signingInput(
                 serverName: serverName,
@@ -187,9 +192,13 @@ struct BleReplayVerifier: Sendable {
     mutating func verify(
         _ envelope: BleSignedEnvelope,
         expectedServerName: String,
+        pairingToken: String,
         certificateDER: Data,
         nowMs: Int64
     ) throws -> Data {
+        guard !pairingToken.isEmpty else {
+            throw BleSecurityError.invalidSignature
+        }
         guard envelope.serverName == expectedServerName, !envelope.nonce.isEmpty else {
             throw BleSecurityError.invalidEnvelope
         }
@@ -202,7 +211,7 @@ struct BleReplayVerifier: Sendable {
         guard let providedMac = Self.hexDecode(envelope.signatureHex) else {
             throw BleSecurityError.invalidSignature
         }
-        let key = Self.deriveKey(from: certificateDER)
+        let key = Self.deriveKey(pairingToken: pairingToken, certificateDER: certificateDER)
         let input = Self.signingInput(
             serverName: envelope.serverName,
             timestampMs: envelope.timestampMs,

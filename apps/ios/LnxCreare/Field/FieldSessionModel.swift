@@ -66,39 +66,55 @@ actor UnisonFieldBridge {
         onDisconnected()
     }
 
+    nonisolated static func shouldDisconnectAfterFailure(
+        requestGeneration: UInt64,
+        currentGeneration: UInt64
+    ) -> Bool {
+        requestGeneration == currentGeneration
+    }
+
     func getState() async throws -> FieldViewSnapshot {
         guard let channel else { throw URLError(.notConnectedToInternet) }
+        let gen = self.generation
         do {
             let res = try await withTimeout(seconds: 3) {
                 try await channel.request(GetFieldStateRequest())
             }
             return res.snapshot
         } catch {
-            await disconnect()
+            if Self.shouldDisconnectAfterFailure(requestGeneration: gen, currentGeneration: self.generation) {
+                await disconnect()
+            }
             throw error
         }
     }
 
     func setSlot(slot: String, value: FieldJSONValue) async throws -> FieldActionResponse {
         guard let channel else { throw URLError(.notConnectedToInternet) }
+        let gen = self.generation
         do {
             return try await withTimeout(seconds: 4) {
                 try await channel.request(SetFieldSlotRequest(slot: slot, value: value))
             }
         } catch {
-            await disconnect()
+            if Self.shouldDisconnectAfterFailure(requestGeneration: gen, currentGeneration: self.generation) {
+                await disconnect()
+            }
             throw error
         }
     }
 
     func controlDaemon(action: String) async throws -> FieldActionResponse {
         guard let channel else { throw URLError(.notConnectedToInternet) }
+        let gen = self.generation
         do {
             return try await withTimeout(seconds: 8) {
                 try await channel.request(ControlFieldDaemonRequest(action: action))
             }
         } catch {
-            await disconnect()
+            if Self.shouldDisconnectAfterFailure(requestGeneration: gen, currentGeneration: self.generation) {
+                await disconnect()
+            }
             throw error
         }
     }
