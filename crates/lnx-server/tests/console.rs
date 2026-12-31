@@ -205,5 +205,25 @@ async fn console_channel_syncs_ui_edits_hardware_midi_and_generable_agent_end_to
     assert!((updated_snap.values["track.1.volume"] - 3.0).abs() < 0.25);
     assert!(!sent_midi.lock().unwrap().is_empty());
 
+    // 5. 不正な edits JSON はサイレント無視せず ok=false + エラー文字列を返す
+    let bad: Value = ch_a
+        .request(
+            "ApplyEdits",
+            &json!({
+                "gear_id": "l6max",
+                "edits": "not-an-array",
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad["ok"], false);
+    assert!(
+        bad["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("invalid edits"),
+        "expected invalid edits error, got {bad:?}"
+    );
+
     listening.shutdown().await.unwrap();
 }

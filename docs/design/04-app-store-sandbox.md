@@ -27,7 +27,7 @@ MAS 版では `LnxCreare.app`（`tech.anycreative.lnx`）と同梱 `Contents/Mac
 flowchart TD
     SERVER["lnx-server (Contents/MacOS/lnx-server)<br/>SMAppService.agent / App Sandbox"]
     CREARE["LnxCreare.app (macOS MAS)<br/>App Sandbox"]
-    GROUP["App Group Container<br/>~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/<br/>endpoint.json / server/ / Logs/lnx-server.log"]
+    GROUP["App Group Container<br/>~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/<br/>endpoint.json / server/ / log/lnx-server.kdl.log"]
     CLIENTS["Sandboxed / Unsandboxed Clients<br/>Ladyland / DarkNight / Vantage Point"]
 
     SERVER -->|writes endpoint.json, server/, Logs/| GROUP
@@ -35,7 +35,7 @@ flowchart TD
     CLIENTS -->|lnx-client resolves newest mtime| GROUP
 ```
 
-- **State / Log の共有**: `APP_SANDBOX_CONTAINER_ID` 環境変数が存在する Sandbox 実行時は、`lnx-server` と `LnxCreare.app` の双方が共有 App Group 配下の `server/`（証明書・設定・`runtime.lock`・`trace`）と `Logs/lnx-server.log` を既定パスとして使う。
+- **State / Log の共有**: `APP_SANDBOX_CONTAINER_ID` 環境変数が存在する Sandbox 実行時は、`lnx-server` と `LnxCreare.app` の双方が共有 App Group 配下の `server/`（証明書・設定・`runtime.lock`・`trace`）と `log/lnx-server.kdl.log` を既定パスとして使う（非 Sandbox 時は `~/.local/state/chronista/log/lnx-server.kdl.log`）。
 - **非 Sandbox との透過的な相互運用**:
   - 非 Sandbox で稼働する `lnx-server` も、既定 `state_dir`（`~/Library/Application Support/tech.anycreative.lnx-server`）に加えて App Group コンテナ（`~/Library/Group Containers/3EQKG4B352.tech.anycreative.lnx/endpoint.json`）へ `endpoint.json` をベストエフォートでミラー出力し、終了時に `server_epoch` 一致を確認して削除する。
   - `lnx-client`（Rust `crates/lnx-client` および Swift `clients/swift`）は、`LNX_ENDPOINT_PATH` 環境変数 → 標準パスと App Group パスのうち**実在して `mtime` が最も新しい `endpoint.json`** を自動選択する。これにより MAS 版と非 MAS 版が混在しても常に生きている `lnx-server` へ繋がる。
@@ -56,8 +56,11 @@ flowchart TD
 - **同梱 `lnx-server` に `com.apple.security.inherit` を付けない**: `SMAppService.agent(plistName:)` は親アプリからの `fork/exec` ではなく `launchd`（PID 1、非 Sandbox）が直接起動する。`inherit` を付けるとログイン時起動で親 Sandbox が存在せず即座にクラッシュする。
 - **`LnxCreareAppStore` に `Sparkle` や `SUFeedURL` を残さない**: App Store Review Guideline 2.5.2 により自己更新フレームワークのリンクはバイナリスキャン段階でリジェクト対象になる。`scripts/build-appstore.sh` で `otool -L` と `Info.plist` を毎回自動検査する。
 - **AppIcon PNG にアルファチャネルを入れない**: iOS App Store は `1024x1024` アイコンに透過情報があると `ITMS-90717` で拒否するため、`CGImageAlphaInfo.noneSkipLast`（不透明 RGB）で生成する。
+- **設定画面等の UI で `updater.isAvailable` を確認せずに「アップデートを確認…」ボタンを表示しない**: `LnxCreareAppStore`（MAS 版）では `AppUpdater` が no-op になるため、`if updater.isAvailable || updater.availableUpdateVersion != nil` で囲んで MAS 版では行ごと非表示にする。
 
 ## Status log
+
+- 2026-12-31: MAS 版設定メタレイヤー（`MacSettingsOverlay`）で `updater.isAvailable` ガードにより「アップデートを確認…」行を非表示化し、iOS/Mac 1st ビューの未成熟な音声コンソール導線除外・`"フィールドサーバ"` 表記統一・`remotePlaceholder` 仮文言整理、加えて `PrivacyInfo.xcprivacy`（`CA92.1` / `C617.1`）同梱および `scripts/build-appstore.sh` の `<true/>` entitlement 値・`PrivacyInfo.xcprivacy` 存在検証を追加。
 
 - 2026-12-07 (`v0.4.1`): macOS 版の `LC_RPATH` 欠落修正（`@executable_path/../Frameworks` 明示・`BundledServerTests` & `scripts/verify-macos-rpaths.sh` 機械検証ゲート追加 — PR #65、`mem_1ChmsUSCNXk67MwMGnsKkF`）と、Wave 1 先行出荷整備（`EN/JA/DE` 3言語対応・スタンドアロン体験 — PR #64）を含めて **`v0.4.1`** としてリリース。
 - 2026-12-07: Wave 1 先行出荷整備（`four-brothers-two-wave-roadmap-2027`）として、3言語切り替え対応（`English` [`en` 既定] / `日本語` [`ja`] / `Deutsch` [`de`]、`{en,ja,de}.lproj/InfoPlist.strings` + アプリ内即時切替 `LanguageSettings`）と、外部サーバ・実機未接続時の初見／App Review 体験強化（Guideline 4.2 対策：iOS スタンドアロン・サウンドウェーブ `AVAudioEngine` マイク連動＋タッチ波紋・`Gear & Desk` 実寸プランナー・QR 事前登録シート、および Mac 版デモ機材プレビュー `DemoGearPreview`）を追加。

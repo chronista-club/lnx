@@ -2,7 +2,7 @@
 import Foundation
 import Observation
 
-// ~/Library/Logs/lnx-server.log の末尾を追いかける。
+// lnx-server.kdl.log の末尾を追いかける。
 @MainActor
 @Observable
 final class GearLogTail {

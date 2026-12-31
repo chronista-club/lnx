@@ -578,6 +578,13 @@ pub async fn serve_console(
     result
 }
 
+fn parse_optional_edits(payload: &Value) -> Result<Vec<ControlEdit>, String> {
+    match payload.get("edits") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("invalid edits: {e}")),
+    }
+}
+
 async fn handle_request(
     hub: &Arc<ConsoleHub>,
     conn_id: u64,
@@ -601,11 +608,17 @@ async fn handle_request(
                 .get("gear_id")
                 .and_then(|v| v.as_str())
                 .unwrap_or("l6max");
-            let edits: Vec<ControlEdit> = payload
-                .get("edits")
-                .cloned()
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default();
+            let edits = match parse_optional_edits(&payload) {
+                Ok(edits) => edits,
+                Err(err) => {
+                    return json!({
+                        "ok": false,
+                        "summary": "",
+                        "error": err,
+                        "snapshot": hub.snapshot(gear_id).ok(),
+                    });
+                }
+            };
             match hub.apply_edits(gear_id, &edits) {
                 Ok((summary, snap)) => json!({
                     "ok": true,
@@ -645,11 +658,25 @@ async fn handle_request(
                 .get("error")
                 .and_then(|v| v.as_str())
                 .map(ToOwned::to_owned);
-            let edits: Vec<ControlEdit> = payload
-                .get("edits")
-                .cloned()
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default();
+            let edits = match parse_optional_edits(&payload) {
+                Ok(edits) => edits,
+                Err(err) => {
+                    if let Some(tx) = hub
+                        .pending_requests
+                        .lock()
+                        .expect("pending_requests poisoned")
+                        .remove(&request_id)
+                    {
+                        let _ = tx.send(SubmittedAgentPlan {
+                            ok: false,
+                            reply: String::new(),
+                            edits: Vec::new(),
+                            error: Some(err.clone()),
+                        });
+                    }
+                    return json!({ "ok": false, "error": err });
+                }
+            };
 
             let tx = hub
                 .pending_requests

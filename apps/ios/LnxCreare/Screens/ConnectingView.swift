@@ -126,48 +126,16 @@ struct ConnectingView: View {
     }
 
     private var actionGrid: some View {
-        VStack(spacing: 10) {
-            surfaceConsoleActionButton
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    gearRackActionButton
-                    manualPairActionButton
-                }
-                VStack(spacing: 10) {
-                    gearRackActionButton
-                    manualPairActionButton
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                gearRackActionButton
+                manualPairActionButton
+            }
+            VStack(spacing: 10) {
+                gearRackActionButton
+                manualPairActionButton
             }
         }
-    }
-
-    private var surfaceConsoleActionButton: some View {
-        Button {
-            showingSurfaceConsole = true
-        } label: {
-            HStack(spacing: 10) {
-                Icon.view(.waveform, size: 18)
-                    .foregroundStyle(Color.orange)
-                Text(L10n.surfaceConsoleButton(lang))
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Icon.view(.caretRight, size: 14)
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Color.orange.opacity(0.20))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.orange.opacity(0.60), lineWidth: 1)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("standalone.surfaceConsole")
     }
 
     private var gearRackActionButton: some View {

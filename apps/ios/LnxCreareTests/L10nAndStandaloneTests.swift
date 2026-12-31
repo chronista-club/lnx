@@ -45,6 +45,51 @@ struct L10nAndStandaloneTests {
         #expect(activeBar > silentBar && activeBar <= 1.0)
     }
 
+    @Test("フィールドサーバ空一覧と汎用画面の 3 言語文言に開発用プレースホルダが残らない")
+    func remoteServerStringsHaveNoDeveloperPlaceholders() {
+        for lang in AppLanguage.allCases {
+            let placeholder = L10n.remotePlaceholder(kind: "synth", in: lang)
+            #expect(!placeholder.isEmpty)
+            #expect(!placeholder.contains("素通し"))
+            #expect(!placeholder.localizedCaseInsensitiveContains("will appear here"))
+            #expect(!placeholder.localizedCaseInsensitiveContains("erscheint hier"))
+
+            let empty = L10n.emptyRemoteServers(lang)
+            #expect(!empty.isEmpty)
+            #expect(empty != "登録されている他のサーバはありません")
+            #expect(!empty.localizedCaseInsensitiveContains("stage"))
+        }
+    }
+
+    @Test("PrivacyInfo.xcprivacy が必須理由 API（UserDefaults / FileTimestamp）を宣言して同梱される")
+    func privacyManifestDeclaresRequiredReasonAPIs() throws {
+        let url = try #require(
+            Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy")
+        )
+        let data = try Data(contentsOf: url)
+        let plist = try #require(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        )
+        #expect(plist["NSPrivacyTracking"] as? Bool == false)
+        let apis = try #require(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let reasonsByCategory = Dictionary(
+            uniqueKeysWithValues: apis.compactMap { entry -> (String, [String])? in
+                guard let cat = entry["NSPrivacyAccessedAPIType"] as? String,
+                      let reasons = entry["NSPrivacyAccessedAPITypeReasons"] as? [String]
+                else { return nil }
+                return (cat, reasons)
+            }
+        )
+        #expect(reasonsByCategory["NSPrivacyAccessedAPICategoryUserDefaults"]?.contains("CA92.1") == true)
+        #expect(reasonsByCategory["NSPrivacyAccessedAPICategoryFileTimestamp"]?.contains("C617.1") == true)
+    }
+
+    @Test("UnisonFieldBridge は要求開始時と現在世代が一致するときだけ失敗時切断を許可する")
+    func fieldBridgeGenerationGuard() {
+        #expect(UnisonFieldBridge.shouldDisconnectAfterFailure(requestGeneration: 2, currentGeneration: 2))
+        #expect(!UnisonFieldBridge.shouldDisconnectAfterFailure(requestGeneration: 2, currentGeneration: 3))
+    }
+
     #if os(macOS)
     @Test("Mac 版デモ機材プレビューと 3 言語ステータス表記が破綻しない")
     func macDemoGearAndPhaseLocalization() {

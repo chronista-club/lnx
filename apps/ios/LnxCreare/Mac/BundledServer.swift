@@ -11,7 +11,7 @@ struct BundledServer: ServerResidency {
     nonisolated static let plistName = "\(label).plist"
 
     nonisolated private static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
-    /// lnx-server のログ（非 Sandbox なら ~/Library/Logs、App Sandbox 内なら共有 App Group の Logs/）
+    /// lnx-server のログ（非 Sandbox なら ~/.local/state/chronista/log/lnx-server.kdl.log、App Sandbox 内なら共有 App Group の log/lnx-server.kdl.log）
     nonisolated static var logURL: URL { LnxPaths.serverLogURL() }
     /// server:install が置く plist
     nonisolated static var legacyPlistURL: URL { home.appending(path: "Library/LaunchAgents/\(plistName)") }
