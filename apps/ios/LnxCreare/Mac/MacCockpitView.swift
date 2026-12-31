@@ -297,22 +297,6 @@ struct MacCockpitView: View {
             }
 
             Button {
-                showingSurfaceConsole = true
-            } label: {
-                HStack(spacing: 4) {
-                    Icon.view(.waveform, size: 12)
-                    Text(L10n.tr(lang, en: "Console", ja: "音声", de: "Konsole"))
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.orange)
-            .controlSize(.small)
-            .fixedSize(horizontal: true, vertical: false)
-            .help(L10n.tr(lang, en: "Open Mixer & Voice Console", ja: "ミキサー & 音声コンソールを開く", de: "Mixer- & Sprachkonsole öffnen"))
-            .accessibilityIdentifier("cockpit.surfaceConsole")
-
-            Button {
                 withAnimation(.easeOut(duration: 0.18)) {
                     showingSettings = true
                 }
