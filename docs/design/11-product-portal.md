@@ -1,6 +1,6 @@
 # 11. 製品ポータル `lnx.anycreative.tech` (`apps/site`) の設計
 
-> **Status**: Draft（Status log 参照）
+> **Status**: Active（Status log 参照）
 > **Related**: spec 01 (`docs/spec/01-core-concept.md`), spec 02 (`docs/spec/02-creare.md`), design 04 (`docs/design/04-app-store-sandbox.md`), guide 04 (`docs/guide/04-product-portal.md`), `mem_1CiZRoX7UMJEH7P5ECQffs`
 > **対象**: `apps/site/`, `tasks/site/{dev,check,deploy}`, `.github/workflows/{ci-site,deploy-site}.yml`
 
@@ -74,3 +74,4 @@ apps/site/
 ## Status log
 
 - 2026-12-31: Draft 作成。Unison 4 兄弟共通の `{{app}}.anycreative.tech` 骨格として `apps/site/` を設計（`mem_1CiZRoX7UMJEH7P5ECQffs`）。
+- 2026-12-31: Active 化（PR #92 マージ・`https://lnx.anycreative.tech` 初回デプロイ開通）。
