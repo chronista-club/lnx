@@ -96,7 +96,9 @@ flowchart TD
 
 - **排他 Lease 中（`Phase::Active` / `Phase::Releasing`）の機材に Identity / MIDI-CI プローブ SysEx を送らない**: 演奏や DAW/SysEx 転送と競合するため、プローブは必ず `Phase::Off` の初回物理検出時 1 回だけに限定する。
 - **スキーマ（`gear.kdl` / `wire.rs`）変更時に Swift SDK（`clients/swift`）と `apps/ios` の追従を別 PR に分けない**: [design 02](02-architecture.md) の規約どおり同一 PR で揃える。
+- **未知機材の種別キーワード推定にメーカー名（`maker`）をそのまま混ぜない**: `"Faderfox"`（`fader` を含む）のロータリーエンコーダ機や `"M-Audio"`（`audio` を含む）の鍵盤/コントローラがメーカー文字列に引きずられて誤分類されるため、種別推定は先頭のメーカー重複を剥がした `model` + `port_names` に対して行う。
 
 ## Status log
 
 - 2026-12-17: 実装・統合テスト・`app:swap` Chain 構築に伴い Active 昇格（`mem_1Ci5zR44QVXb8J6hKFCdhD`）。[design 03](03-gear-and-desk.md) を Supersedes。
+- 2026-12-31: 未知機材の種別推定（`infer_kind_and_capabilities`）に `KnobController`（`knob` / `encoder` / `rotary` / `twister`、`slider` は `FaderController` 優先）を追加し、旧 3D Desk 由来の `"模型なし"` 備考表示を廃止。

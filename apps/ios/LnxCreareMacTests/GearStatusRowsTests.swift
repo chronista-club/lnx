@@ -87,11 +87,11 @@ struct GearStatusRowsTests {
         #expect(roto.note == "設定中… / SETUP 09")
     }
 
-    @Test("この画面自身が lease を持つときと模型なしの表示")
+    @Test("この画面自身が lease を持つときの表示と 3D アセット未同梱時のノイズ非表示")
     func thisWindowAndMissingGearAsset() {
         let rows = gearStatusRows([makeGearFacts("maru", assigned: "lnx", asset: false, me: true)])
         #expect(rows[0].holder == "この画面")
-        #expect(rows[0].note == "模型なし")
+        #expect(rows[0].note == nil)
         #expect(rows[0].tone == .normal)
     }
 

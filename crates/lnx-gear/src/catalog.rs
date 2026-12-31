@@ -584,44 +584,58 @@ pub fn infer_kind_and_capabilities(
     model: &str,
     port_names: &[String],
 ) -> (GearKind, Vec<GearCapability>) {
-    let mut combined = format!("{maker} {model}").to_ascii_lowercase();
+    let mut product_text = strip_leading_maker(model, maker).to_ascii_lowercase();
     for p in port_names {
-        combined.push(' ');
-        combined.push_str(&p.to_ascii_lowercase());
+        product_text.push(' ');
+        product_text.push_str(&strip_leading_maker(p, maker).to_ascii_lowercase());
     }
 
     let mut caps = BTreeSet::new();
-    let kind = if combined.contains("drum")
-        || combined.contains("pad")
-        || combined.contains("maschine")
-        || combined.contains("mpc")
+    let kind = if product_text.contains("drum")
+        || product_text.contains("pad")
+        || product_text.contains("maschine")
+        || product_text.contains("mpc")
     {
         caps.insert(GearCapability::Pads);
         GearKind::PadController
-    } else if combined.contains("mix") || combined.contains("livetrak") {
+    } else if product_text.contains("mix") || product_text.contains("livetrak") {
         caps.insert(GearCapability::Faders);
         caps.insert(GearCapability::Knobs);
         GearKind::Mixer
-    } else if combined.contains("piano")
-        || combined.contains("key")
-        || combined.contains("synth")
-        || combined.contains("juno")
-        || combined.contains("nord")
-        || combined.contains("modx")
-        || combined.contains("montage")
-        || combined.contains("rd-")
-        || combined.contains("cp88")
-        || combined.contains("cp73")
+    } else if product_text.contains("piano")
+        || product_text.contains("key")
+        || product_text.contains("synth")
+        || product_text.contains("juno")
+        || product_text.contains("nord")
+        || product_text.contains("modx")
+        || product_text.contains("montage")
+        || product_text.contains("rd-")
+        || product_text.contains("cp88")
+        || product_text.contains("cp73")
     {
         caps.insert(GearCapability::Keys);
         GearKind::Keyboard
-    } else if combined.contains("fader") || combined.contains("kontrol") {
+    } else if product_text.contains("fader")
+        || product_text.contains("slider")
+        || product_text.contains("kontrol")
+    {
         caps.insert(GearCapability::Faders);
         caps.insert(GearCapability::Knobs);
         GearKind::FaderController
-    } else if combined.contains("audio") || combined.contains("interface") {
+    } else if product_text.contains("knob")
+        || product_text.contains("encoder")
+        || product_text.contains("rotary")
+        || product_text.contains("twister")
+    {
+        caps.insert(GearCapability::Knobs);
+        caps.insert(GearCapability::Buttons);
+        GearKind::KnobController
+    } else if product_text.contains("audio") || product_text.contains("interface") {
         caps.insert(GearCapability::Audio);
         GearKind::AudioInterface
+    } else if maker.to_ascii_lowercase().contains("nord") {
+        caps.insert(GearCapability::Keys);
+        GearKind::Keyboard
     } else {
         caps.insert(GearCapability::Knobs);
         caps.insert(GearCapability::Buttons);
@@ -869,5 +883,29 @@ mod tests {
         assert_eq!(resolved[0].payload, "ports_a");
         assert_eq!(resolved[1].gear_id, "maru#2");
         assert_eq!(resolved[1].payload, "ports_b");
+    }
+
+    #[test]
+    fn infers_knob_controller_for_unknown_rotary_or_encoder_gear_while_keeping_slider_knob_as_fader()
+     {
+        let (twister_kind, twister_caps) =
+            infer_kind_and_capabilities("DJ TechTools", "Midi Fighter Twister", &[]);
+        assert_eq!(twister_kind, GearKind::KnobController);
+        assert!(twister_caps.contains(&GearCapability::Knobs));
+
+        let (ec4_kind, _) =
+            infer_kind_and_capabilities("Faderfox", "EC4", &["Faderfox EC4 Rotary Encoder".into()]);
+        assert_eq!(ec4_kind, GearKind::KnobController);
+
+        let (maudio_kind, _) = infer_kind_and_capabilities("M-Audio", "Hammer 88", &[]);
+        assert_eq!(maudio_kind, GearKind::Custom);
+
+        let (knob_kind, _) = infer_kind_and_capabilities("MIDI", "Custom Knob Box", &[]);
+        assert_eq!(knob_kind, GearKind::KnobController);
+
+        let (slider_kind, slider_caps) =
+            infer_kind_and_capabilities("MIDI", "Studio Surface", &["Studio SLIDER/KNOB".into()]);
+        assert_eq!(slider_kind, GearKind::FaderController);
+        assert!(slider_caps.contains(&GearCapability::Faders));
     }
 }
