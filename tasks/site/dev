@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="製品ポータル (apps/site) のローカル開発サーバを起動 (:13610、VP Inspect / Editor Link 連動)"
+
+require_relative "../_lib/lnx"
+
+site_dir = File.join(Lnx::ROOT, "apps", "site")
+Lnx.run("bun", "install", chdir: site_dir) unless Dir.exist?(File.join(site_dir, "node_modules"))
+Lnx.exec!("bun", "run", "dev", *ARGV, chdir: site_dir)
