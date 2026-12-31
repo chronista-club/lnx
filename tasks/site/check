@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="製品ポータル (apps/site) の単体テスト・型検査・本番ビルド・Cloudflare Workers ドライランを一括検証"
+
+require_relative "../_lib/lnx"
+
+site_dir = File.join(Lnx::ROOT, "apps", "site")
+Lnx.run("bun", "install", "--frozen-lockfile", chdir: site_dir)
+Lnx.run("bun", "run", "test", chdir: site_dir)
+Lnx.run("bun", "run", "typecheck", chdir: site_dir)
+Lnx.run("bun", "run", "build", chdir: site_dir)
+Lnx.run("bunx", "cf", "deploy", "--dry-run", chdir: site_dir)

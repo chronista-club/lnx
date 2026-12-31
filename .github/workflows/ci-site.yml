@@ -1,0 +1,44 @@
+# apps/site の変更に対する PR / nightly 自動検証ゲート（認証不要の cf deploy --dry-run まで実施）。
+
+name: Verify site (lnx.anycreative.tech)
+
+on:
+  pull_request:
+    paths:
+      - 'apps/site/**'
+      - 'tasks/site/**'
+      - '.github/workflows/ci-site.yml'
+      - '.github/workflows/deploy-site.yml'
+  push:
+    branches: [nightly]
+    paths:
+      - 'apps/site/**'
+      - 'tasks/site/**'
+      - '.github/workflows/ci-site.yml'
+      - '.github/workflows/deploy-site.yml'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      CF_SEND_TELEMETRY: 'false'
+    steps:
+      - name: Checkout lnx
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install, Test, Typecheck, Build & Dry-Run Deploy
+        working-directory: apps/site
+        run: |
+          bun install --frozen-lockfile
+          bun run test
+          bun run typecheck
+          bun run build
+          bunx cf deploy --dry-run

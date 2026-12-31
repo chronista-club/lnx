@@ -1,0 +1,21 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+#MISE description="製品ポータルを検査・ビルドして https://lnx.anycreative.tech (Cloudflare Workers) へデプロイ（--dry-run 可）"
+
+require_relative "../_lib/lnx"
+
+site_dir = File.join(Lnx::ROOT, "apps", "site")
+dry_run = ARGV.include?("--dry-run")
+
+Lnx.run("bun", "install", "--frozen-lockfile", chdir: site_dir) unless Dir.exist?(File.join(site_dir, "node_modules"))
+Lnx.run("bun", "run", "test", chdir: site_dir)
+Lnx.run("bun", "run", "typecheck", chdir: site_dir)
+Lnx.run("bun", "run", "build", chdir: site_dir)
+
+if dry_run
+  Lnx.run("bunx", "cf", "deploy", "--dry-run", chdir: site_dir)
+else
+  sha = `git -C #{Lnx::ROOT.shellescape} rev-parse --short HEAD 2>/dev/null`.strip
+  msg = sha.empty? ? "manual deploy" : "lnx #{sha}"
+  Lnx.run("bunx", "cf", "deploy", "--message", msg, *ARGV, chdir: site_dir)
+end

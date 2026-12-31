@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja" data-theme="sora-dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
+    <link rel="apple-touch-icon" sizes="256x256" href="/icon-256.png" />
+    <title>Lnx Create — lnx Signal Hub &amp; Creative Space</title>
+    <meta
+      name="description"
+      content="Lnx Create (lnx) — 機器と場をつなぐリアルタイム表現のシグナルハブ。MIDI・USB 機材の所有権受け渡しと Mac / iPad の低遅延 Unison 同期。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Lnx Create" />
+    <meta property="og:title" content="Lnx Create — 機器と場をつなぐシグナルハブ" />
+    <meta
+      property="og:description"
+      content="Low-Latency, High-Quality, Human-Friendly. MIDI・USB 機材の衝突ゼロの Lease 管理と、Mac・iPad・Unison アプリ群をつなぐ常駐基盤。"
+    />
+    <meta property="og:image" content="https://lnx.anycreative.tech/icon-256.png" />
+    <meta property="og:url" content="https://lnx.anycreative.tech/" />
+    <meta name="twitter:card" content="summary" />
+    <script>
+      try {
+        const stored = localStorage.getItem('lnx-portal.theme')
+        const theme =
+          stored && /^(mint|sora|contrast|oldschool|tale|ichimi)-(light|dark)$/.test(stored)
+            ? stored
+            : 'sora-dark'
+        document.documentElement.setAttribute('data-theme', theme)
+      } catch {
+        document.documentElement.setAttribute('data-theme', 'sora-dark')
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
