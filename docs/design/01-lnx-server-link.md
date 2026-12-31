@@ -20,7 +20,7 @@ graph LR
         Finder["LnxFinder<br/>Bonjour _lnx._udp<br/>（シミュレータは localhost）"]
         Sup["LinkSupervisor<br/>状態機械・再接続・無音の見張り"]
         Transport["UnisonLnxTransport<br/>club-unison Swift client"]
-        Route["ScreenRoute<br/>connecting / lnxHome / remote"]
+        Route["ScreenRoute<br/>connecting / pairing / lnxHome / remote"]
         Finder --> Sup --> Route
         Sup --> Transport
     end
@@ -104,7 +104,6 @@ Swift の channel meta は **1 channel に 1 つの Event 型**しか持てな�
 
 - **同じ Mac のほかのプロセス。** `[::1]:12731` はループバックなら誰にでもトークンを渡す（App Sandbox の中でもネットワークの許可があれば届く）。守りの線は LAN との境目
 - **ペアリング済みの端末どうしの権限の差。** `RegisterAgent` や `ControlDaemon` も、ペアリング済みの端末ならどれでも使える
-- **BLE の中継**（design 05）。署名の鍵は証明書の DER から作っていて、証明書は LAN で誰にでも見える。トークン由来の鍵へ替えるのは別の作業
 
 ## Implementation
 
@@ -289,6 +288,7 @@ mise run ios:run         # ビルド → シミュレータへインストール
 
 ## Status log
 
+- 2026-12-31: Hub 流の iOS 導入 1st View（`LnxBrandIconView` 透過マーク・3 本柱カード・動的接続ガイド・単体カタログ / サウンドウェーブ展開）を導入。`ScreenRoute.resolve(..., isPairingRequested:)` により未ペアリングでも起動直後に QR カメラへ飛ばさず、明示操作で `PairingView`（`‹ 戻る`・枠付きスキャナ・折りたたみ URL 入力）へ遷移するよう刷新
 - 2026-12-29: `[::]:12730` にペアリングトークンの認証を付けた（監査 F-06、`mem_1CiUUHEZ4WeQCHghC2cXZ3`）。この版の前にペアリングした iPhone / iPad は、アプリを更新して QR を一度読み直す
 - 2026-11-24: 画面と [link] の足跡の「心拍」を「heartbeat」に（mako の依頼「馴染みがある単語で」）。識別子（KDL の `Heartbeat` 等）はそのまま
 - 2026-11-24: A の作り直しを、USB を抜いたときにも本番で確かめた（「関連 / 未決」）。差したとき（11/23）と合わせて、A の実機確認は済み

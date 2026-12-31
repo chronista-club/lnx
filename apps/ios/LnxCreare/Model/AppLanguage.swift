@@ -270,24 +270,66 @@ enum L10n {
         )
     }
 
+    static func onboardingHeroTagline(_ lang: AppLanguage) -> String {
+        tr(
+            lang,
+            en: "The studio patchbay connecting your MIDI gear, apps, and fields.",
+            ja: "機材とアプリと場を束ねる、スタジオのパッチベイ。",
+            de: "Die Studio-Patchbay für Ihre MIDI-Geräte, Apps und Felder."
+        )
+    }
+
+    static func pairingPrimaryCTA(discoveredServer: String?, isRepair: Bool, in lang: AppLanguage) -> String {
+        if isRepair {
+            if let name = discoveredServer {
+                return tr(
+                    lang,
+                    en: "Re-pair with “\(name)” (QR)",
+                    ja: "「\(name)」と再ペアリング（QR）",
+                    de: "Erneut mit „\(name)“ koppeln (QR)"
+                )
+            }
+            return tr(
+                lang,
+                en: "Scan QR Code to Re-pair",
+                ja: "QR コードを読み取って再ペアリング",
+                de: "QR-Code zum Neukoppeln scannen"
+            )
+        }
+        if let name = discoveredServer {
+            return tr(
+                lang,
+                en: "Scan QR Code for “\(name)”",
+                ja: "「\(name)」の QR コードを読み取る",
+                de: "QR-Code für „\(name)“ scannen"
+            )
+        }
+        return tr(
+            lang,
+            en: "Scan Mac QR Code",
+            ja: "Mac の QR コードを読み取る",
+            de: "Mac-QR-Code scannen"
+        )
+    }
+
     static func pairingTitle(_ lang: AppLanguage) -> String {
-        tr(lang, en: "Pair with lnx", ja: "lnx とペアリング", de: "Mit lnx koppeln")
+        tr(lang, en: "Pair with Mac", ja: "Mac とペアリング", de: "Mit Mac koppeln")
     }
 
     static func pairingGuide(serverName: String?, in lang: AppLanguage) -> String {
         if let serverName {
             return tr(
                 lang,
-                en: "Scan the QR code shown by “\(serverName)” on your Mac.\nFirst-time pairing verifies the server’s certificate.",
-                ja: "「\(serverName)」が起動時に出す QR を読んでください。\nはじめてつなぐ lnx は、本物かどうかをこれで確かめます",
-                de: "Scannen Sie den QR-Code von „\(serverName)“ auf Ihrem Mac.\nBeim ersten Verbinden wird so das Server-Zertifikat geprüft."
+                en: "In Lnx Create on “\(serverName)”, open “Settings › QR Pairing” (or Menu Bar › “Pair iPad…”) and scan the QR code.",
+                ja: "Mac（「\(serverName)」）の Lnx Create 右上「設定 › QR 連携」またはメニューバー「iPad をペアリング…」で QR を表示し、枠内に写してください。",
+                de: "Öffnen Sie in Lnx Create auf „\(serverName)“ oben rechts „Einstellungen › QR-Kopplung“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
             )
         }
         return tr(
             lang,
-            en: "Scan the QR code from Lnx Create on your Mac (Menu Bar › Pair iPad), or paste a lnx://pair?… URL below.",
-            ja: "Mac 版 Lnx Create の「iPad をペアリング」で表示される QR を読むか、下に URL を貼り付けてください",
-            de: "Scannen Sie den QR-Code aus Lnx Create auf dem Mac oder fügen Sie unten eine lnx://pair?…-URL ein."
+            en: "In Lnx Create on your Mac, open “Settings › QR Pairing” (or Menu Bar › “Pair iPad…”) and scan the QR code.",
+            ja: "Mac 版 Lnx Create の右上「設定 › QR 連携」またはメニューバー「iPad をペアリング…」で QR を表示し、枠内に写してください。",
+            de: "Öffnen Sie in Lnx Create auf Ihrem Mac „Einstellungen › QR-Kopplung“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
         )
     }
 
@@ -336,9 +378,9 @@ enum L10n {
     static func pairingOfferInstruction(serverName: String, in lang: AppLanguage) -> String {
         tr(
             lang,
-            en: "Open “Pair with Mac (QR)” in Lnx Create on your iPad and scan this QR code (\(serverName)).",
-            ja: "iPad の Lnx Create で「lnx とペアリング」を開き、この QR を読んでください（\(serverName)）",
-            de: "Öffnen Sie „Mit lnx koppeln“ in Lnx Create auf Ihrem iPad und scannen Sie diesen QR-Code (\(serverName))."
+            en: "Tap “Scan QR Code” in Lnx Create on your iPhone / iPad and scan this QR code (\(serverName)).",
+            ja: "iPhone / iPad の Lnx Create で「QR コードを読み取る」を押し、この QR を写してください（\(serverName)）",
+            de: "Tippen Sie in Lnx Create auf Ihrem iPhone / iPad auf „QR-Code scannen“ und scannen Sie diesen QR-Code (\(serverName))."
         )
     }
 
