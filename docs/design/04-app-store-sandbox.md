@@ -60,6 +60,7 @@ flowchart TD
 
 ## Status log
 
+- 2026-12-31: Hub 流の iOS 導入 1st View（透過ブランドマーク・3 本柱カード・動的接続ガイド・明示操作での段階的 QR ペアリング画面遷移）を追加。
 - 2026-12-31: MAS 版設定メタレイヤー（`MacSettingsOverlay`）で `updater.isAvailable` ガードにより「アップデートを確認…」行を非表示化し、iOS/Mac 1st ビューの未成熟な音声コンソール導線除外・`"フィールドサーバ"` 表記統一・`remotePlaceholder` 仮文言整理、加えて `PrivacyInfo.xcprivacy`（`CA92.1` / `C617.1`）同梱および `scripts/build-appstore.sh` の `<true/>` entitlement 値・`PrivacyInfo.xcprivacy` 存在検証を追加。
 
 - 2026-12-07 (`v0.4.1`): macOS 版の `LC_RPATH` 欠落修正（`@executable_path/../Frameworks` 明示・`BundledServerTests` & `scripts/verify-macos-rpaths.sh` 機械検証ゲート追加 — PR #65、`mem_1ChmsUSCNXk67MwMGnsKkF`）と、Wave 1 先行出荷整備（`EN/JA/DE` 3言語対応・スタンドアロン体験 — PR #64）を含めて **`v0.4.1`** としてリリース。

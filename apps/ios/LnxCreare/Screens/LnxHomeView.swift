@@ -21,8 +21,11 @@ struct LnxHomeView: View {
                 Button(L10n.pairIPadButton(lang)) { offeringPairing = true }
                     .accessibilityIdentifier("home.pairIPad")
                 #endif
-                Button("Gear & Rack") { showingGearRack = true }
-                    .accessibilityIdentifier("home.gearRack")
+                Button(L10n.tr(lang, en: "Gear & Rack", ja: "収録機材 & Rack", de: "Gear & Rack")) {
+                    showingGearRack = true
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("home.gearRack")
             }
             Spacer()
             Pulse(seq: supervisor.heartbeat?.seq ?? 0)
@@ -107,9 +110,10 @@ struct LnxHomeView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
+            LnxBrandIconView(size: 44)
             Text(AppInfo.name)
-                .font(.system(size: 36, weight: .light, design: .rounded))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
             if case .connected(let welcome) = supervisor.state {
                 Text("\(welcome.serverName) · v\(welcome.serverVersion)")

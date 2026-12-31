@@ -90,6 +90,23 @@ struct L10nAndStandaloneTests {
         #expect(!UnisonFieldBridge.shouldDisconnectAfterFailure(requestGeneration: 2, currentGeneration: 3))
     }
 
+    @Test("iOS 導入 1st View とペアリング案内文言が 3 言語で揃い、旧「起動時に出す」表記を含まない")
+    func onboardingAndPairingCopyCoversThreeLanguagesAccurately() {
+        let taglines = AppLanguage.allCases.map { L10n.onboardingHeroTagline($0) }
+        #expect(taglines.allSatisfy { !$0.isEmpty })
+        #expect(Set(taglines).count == AppLanguage.allCases.count)
+
+        for lang in AppLanguage.allCases {
+            let discoveredCTA = L10n.pairingPrimaryCTA(discoveredServer: "lnx-mac", isRepair: false, in: lang)
+            #expect(discoveredCTA.contains("lnx-mac"))
+            #expect(!L10n.pairingPrimaryCTA(discoveredServer: nil, isRepair: false, in: lang).isEmpty)
+
+            let guide = L10n.pairingGuide(serverName: "lnx-mac", in: lang)
+            #expect(!guide.contains("起動時に出す"))
+            #expect(guide.contains("QR"))
+        }
+    }
+
     #if os(macOS)
     @Test("Mac 版デモ機材プレビューと 3 言語ステータス表記が破綻しない")
     func macDemoGearAndPhaseLocalization() {
