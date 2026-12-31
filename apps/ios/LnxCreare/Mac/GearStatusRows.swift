@@ -156,9 +156,6 @@ func gearStatusRows(_ gears: [GearFacts]) -> [GearRow] {
         if !g.present {
             tone = tone == .attention ? .attention : .quiet
         }
-        if !g.hasGearAsset {
-            notes.append("模型なし")
-        }
 
         let holder: String
         if g.held {
@@ -248,9 +245,6 @@ extension GearRow {
             }
             if part == "設定中…" {
                 return L10n.tr(lang, en: "Configuring…", ja: part, de: "Konfiguriere…")
-            }
-            if part == "模型なし" {
-                return L10n.tr(lang, en: "No 3D model", ja: part, de: "Kein 3D-Modell")
             }
             if part.hasPrefix("設定エラー: ") {
                 let detail = String(part.dropFirst("設定エラー: ".count))
