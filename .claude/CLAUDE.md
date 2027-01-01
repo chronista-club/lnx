@@ -1,117 +1,32 @@
-# CLAUDE.local.md - プロジェクト固有の設定
+# lnx — リポジトリ常駐ガイド
 
-## Unisonエコシステムについて
+- **製品名 / 概念名**: 表示名は **`Lnx Create`**（Bundle ID: `tech.anycreative.lnx`, App ID: `6843598261`）。基盤・概念名は小文字 **`lnx`**（日本語初出 `lnx（リンクス）`）。画面・文書で単独大文字の `LNX` は使わない（[docs/spec/01-core-concept.md](../docs/spec/01-core-concept.md)）。
+- **Living Docs 索引**: [docs/README.md](../docs/README.md)（`spec 01–08` / `design 01–11` / `guide 01–04`）。設計に触れる変更は同じ PR で `docs/design/` も更新する。
+- **外部脳 (SSOT)**: Creo Memories Atlas `Lnx`（`atl_1CZZPyCQefqWyyKLnafM9S`）。
 
-このプロジェクトでは、**Unisonエコシステム**を全面的に採用しています。
+## 構成
 
-### Unison Protocol（独自プロトコル）
-- 分散システム間の高速・低遅延通信を実現する独自設計のプロトコル
-- リアルタイムオーディオ/ビジュアル処理に最適化
-- バイナリベースの効率的なメッセージング
+- `crates/lnx-protocol`: I/O なしの `GearState` / `Broker` / wire 型
+- `crates/lnx-gear`: I/O なしの機材プロファイル・変換・SysEx 投影（**`visionOS` `-Z build-std` 純粋境界**: OS / ネットワーク / tokio / CoreMIDI 依存追加禁止）
+- `crates/lnx-surface`: Gear Surface KDL / Luau 定義
+- `crates/lnx-vp-plugin`: Vantage Point 汎用 R-Peek Plugin 契約
+- `crates/lnx-client` / `clients/swift`: Rust / Swift SDK（`endpoint.json` 自動発見・App Group 対応）
+- `crates/lnx-cli`: パッチベイ結線 CLI / MCP（`lnx`、Mac アプリ `Contents/MacOS/lnx` に最小権限 Sandbox で同梱）
+- `crates/lnx-server`: 常駐 Signal Hub + Router（Unison / QUIC・Bonjour `_lnx._udp`・1 行 KDL v2 ログ）
+- `apps/ios`: iOS / iPadOS / macOS 統一 SwiftUI アプリ（XcodeGen: `project.yml`）
+- `apps/site`: 製品ポータル `https://lnx.anycreative.tech`（Cloudflare Workers）
+- `formal/{lean,quint}`: Lean 4 空公理証明・Quint 状態機械モデル検査
 
-### Unison Node
-- 分散ノードの管理とオーケストレーション
-- 自動フェイルオーバーとロードバランシング
-- ノード間の状態同期
+## 主要コマンド
 
-### Unison Runtime
-- Rustで実装されたリアルタイム処理用ランタイム
-- ゼロコピー、ロックフリーアーキテクチャ
-- 決定論的レイテンシ保証
+- Rust 検証: `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
+- 形式検証: `bun formal/lean/check.ts && bun formal/quint/check.ts`
+- Mac / iOS テスト: `mise run mac:test` / `mise run ios:test`
+- ローカル Mac 版更新: `mise run app:swap`（開発用 `LnxCreare` ターゲット）
+- ポータル検査: `mise run site:check`（本番反映: `mise run site:deploy`）
+- App Store / TestFlight: `scripts/build-appstore.sh all --upload`（一般配布は App Store 一本化）
 
-### Unison Connect
-- 分散型通信クライアント
-- P2P接続とメッシュネットワーク構築
-- デバイス間の自動検出と接続
-- セッション管理と認証
-- エンドツーエンド暗号化
+## 運用ルール
 
-### 実装方針
-- Unisonライブラリを優先的に使用
-- 標準的なネットワークライブラリ（tokio等）よりUnison Protocolを選択
-- ノード間通信は必ずUnison Node経由で実装
-- リアルタイム処理はUnison Runtimeで統一
-
-## プロセス管理について
-
-### ichimi MCPサーバーの使用
-
-このプロジェクトでは、プロセスの起動・管理には**ichimi**（いちみ/一味）を使用してください。
-
-> **Note**: ichimiは「いちみ」または「一味」と読み、日本語で表記することもあります。
-
-#### 基本的な使用方法
-
-```bash
-# プロセスの作成と起動
-mcp__ichimi__create_process
-mcp__ichimi__start_process
-
-# プロセスの監視
-mcp__ichimi__get_process_status
-mcp__ichimi__get_process_output
-
-# プロセスの停止
-mcp__ichimi__stop_process
-```
-
-#### 推奨される使用例
-
-1. **開発サーバーの起動**
-   - cargo watchなどの長時間実行プロセスはichimiで管理
-   - 自動再起動設定を活用
-
-2. **ビルドプロセス**
-   - cargo buildなどのビルドタスクもichimi経由で実行
-   - ビルド出力のモニタリングが可能
-
-3. **テスト実行**
-   - cargo testの実行と結果監視
-   - CI/CDワークフローとの連携
-
-#### 注意事項
-
-- **直接Bashでプロセスを起動しない**: 長時間実行されるプロセス（サーバー、watch系コマンド）は必ずichimi経由で起動
-- **バックグラウンド実行**: `run_in_background`パラメータの代わりにichimiを使用
-- **プロセス管理の一元化**: すべてのプロセスをichimiで管理することで、状態の把握と制御が容易に
-
-#### 具体例
-
-```python
-# ❌ 避けるべき例
-Bash("cargo watch -x build &")
-Bash("cargo run --bin lnx", run_in_background=True)
-
-# ✅ 推奨される例
-mcp__ichimi__create_process(
-    id="lnx-watch",
-    command="cargo",
-    args=["watch", "-x", "build"],
-    auto_start_on_restore=True
-)
-mcp__ichimi__start_process(id="lnx-watch")
-```
-
-## プロジェクト固有のプロセス
-
-### lnx関連プロセス
-
-1. **lnx-engine開発**
-   ```
-   ID: lnx-engine-dev
-   Command: cargo watch -x "build -p lnx-engine"
-   ```
-
-2. **lnx-cli実行**
-   ```
-   ID: lnx-cli
-   Command: cargo run --bin lnx -- monitor --realtime
-   ```
-
-3. **テストウォッチャー**
-   ```
-   ID: test-watch
-   Command: cargo watch -x "test --all"
-   ```
-
-これらのプロセスはichimiで管理し、必要に応じて起動・停止・監視を行ってください。
+- Rust の版は `rust-toolchain.toml`（rustup）で固定する（`.mise.toml` に rust を書かない）。
+- ブランチ運用は `branch-step`（`wip/` → `git next --memory mem_xxx` → `review/` → squash merge to `nightly`）。commit 本文にも `Refs: mem_xxx` を書く。
