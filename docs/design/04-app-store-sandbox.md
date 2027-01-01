@@ -6,18 +6,18 @@
 
 ## Abstract
 
-日常のローカル高速開発および Developer ID 直販版（`LnxCreare` ターゲット・Sparkle 2 同梱・Sandbox OFF）をそのまま維持しつつ、iOS / iPadOS App Store と Mac App Store（MAS / TestFlight）に配信するための `LnxCreareAppStore` ターゲット・App Sandbox 権限・および同一法人チーム（`3EQKG4B352`）のアプリ間で `endpoint.json` を共有する macOS App Group（`3EQKG4B352.tech.anycreative.lnx`）構成を定義する。
+日常のローカル高速開発用（`LnxCreare` ターゲット・Sparkle 2 同梱・Sandbox OFF）を手元に残しつつ、一般配布を iOS / iPadOS App Store と Mac App Store（MAS / TestFlight）に一本化するための `LnxCreareAppStore` ターゲット・App Sandbox 権限・および同一法人チーム（`3EQKG4B352`）のアプリ間で `endpoint.json` を共有する macOS App Group（`3EQKG4B352.tech.anycreative.lnx`）構成を定義する。
 
 ## Architecture
 
 ### 1. 2 系統のビルド・配布ターゲット
 
-| 項目 | ローカル開発 / Developer ID 直販（`LnxCreare`） | App Store / TestFlight（`LnxCreareAppStore`） |
+| 項目 | ローカル開発専用（`LnxCreare`） | 一般配布 / App Store & TestFlight（`LnxCreareAppStore`） |
 |---|---|---|
-| 対応プラットフォーム | iOS / macOS | iOS / iPadOS / macOS（MAS） |
-| 自動更新 | macOS のみ **Sparkle 2**（gentle reminders + EdDSA `appcast.xml`） | **App Store 標準更新**（`Sparkle` パッケージ非リンク・`SU*` Info.plist キー無し — Guideline 2.5.2 準拠） |
-| macOS App Sandbox | OFF | **ON**（メインアプリ・同梱 `Contents/MacOS/lnx-server` ともに独立 Sandbox） |
-| スクリプト / タスク | `mise run mac:install`, `mac:dist`, `mac:publish` | `mise run ios:testflight`, `mise run mac:testflight`（`scripts/build-appstore.sh`） |
+| 対応プラットフォーム | iOS / macOS（手元 `app:swap` 用） | iOS / iPadOS / macOS（MAS ユニバーサル `v1.0.0` 一本化） |
+| 自動更新 | macOS のみ **Sparkle 2**（開発用残置） | **App Store 標準更新**（`Sparkle` パッケージ非リンク・`SU*` Info.plist キー無し — Guideline 2.5.2 準拠） |
+| macOS App Sandbox | OFF | **ON**（メインアプリ・同梱 `Contents/MacOS/lnx-server`・同梱 `Contents/MacOS/lnx` すべて独立 Sandbox） |
+| スクリプト / タスク | `mise run app:swap`, `mac:run` | `mise run ios:testflight`, `mise run mac:testflight`（`scripts/build-appstore.sh`） |
 
 ### 2. macOS App Sandbox と App Group（`3EQKG4B352.tech.anycreative.lnx`）
 
@@ -50,6 +50,14 @@ flowchart TD
 - `com.apple.security.device.usb = true` / `com.apple.security.device.serial = true`（ROTO-CONTROL USB シリアル `/dev/cu.usbmodem*`）
 - `com.apple.security.application-groups = ["3EQKG4B352.tech.anycreative.lnx"]`
 
+同梱 CLI / MCP（`Contents/MacOS/lnx`、`LnxCli-AppStore-macOS.entitlements`）には最小権限として以下のみを付与する：
+
+- `com.apple.security.app-sandbox = true`
+- `com.apple.security.network.client = true`
+- `com.apple.security.application-groups = ["3EQKG4B352.tech.anycreative.lnx"]`
+
+ユーザーは Mac 版「設定 › CLI / MCP」から `~/.local/bin/lnx` へのシンボリックリンク作成コマンドおよび MCP 設定 JSON をワンクリックでコピーできる（`--output` が Sandbox で拒否された場合は標準出力リダイレクト `>` を案内）。
+
 ## やってはいけない
 
 - **マルチプラットフォーム（`supportedDestinations: [iOS, macOS]`）ターゲットで `LD_RUNPATH_SEARCH_PATHS` を XcodeGen 任せにしない**: iOS が先頭にあると XcodeGen は iOS 用の `@executable_path/Frameworks` のみを出力し、macOS バンドル標準の `@executable_path/../Frameworks` が欠落して `Contents/Frameworks/Sparkle.framework` 等を `dyld` が解決できず起動直後に `SIGABRT` する（`xcodebuild test` は `DYLD_FRAMEWORK_PATH` で隠れてしまう — `mem_1ChmsUSCNXk67MwMGnsKkF`）。必ず `LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]` に `@executable_path/../Frameworks` を明示し、`BundledServerTests` と `scripts/verify-macos-rpaths.sh` で機械検査する。
@@ -60,6 +68,7 @@ flowchart TD
 
 ## Status log
 
+- 2027-01-01 (`v1.0.0`): 一般配布を App Store（iOS / iPadOS / macOS MAS ユニバーサル）一本に統一し、バージョンを `1.0.0` に揃えた。初回起動 0 秒目の不要な Bluetooth 権限ダイアログを遅延（iOS `ConnectingView` 無条件スキャン撤去・Mac `MacConsoleAgentHost` を `l6max` 接続＆ペアリング情報取得後まで遅延）し、最小権限 Sandbox 付きの `Contents/MacOS/lnx`（`lnx-cli`）同梱および Mac `設定 › CLI / MCP` ワンクリックセットアップ画面を追加。
 - 2026-12-31: Hub 流の iOS 導入 1st View（透過ブランドマーク・3 本柱カード・動的接続ガイド・明示操作での段階的 QR ペアリング画面遷移）を追加。
 - 2026-12-31: MAS 版設定メタレイヤー（`MacSettingsOverlay`）で `updater.isAvailable` ガードにより「アップデートを確認…」行を非表示化し、iOS/Mac 1st ビューの未成熟な音声コンソール導線除外・`"フィールドサーバ"` 表記統一・`remotePlaceholder` 仮文言整理、加えて `PrivacyInfo.xcprivacy`（`CA92.1` / `C617.1`）同梱および `scripts/build-appstore.sh` の `<true/>` entitlement 値・`PrivacyInfo.xcprivacy` 存在検証を追加。
 

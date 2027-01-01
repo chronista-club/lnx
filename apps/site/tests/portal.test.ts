@@ -65,14 +65,14 @@ describe('spec 01 naming & content invariants', () => {
 })
 
 describe('download CTA single-constant switching', () => {
-  test('Mac DMG links to GitHub Releases latest and App Store stays Coming Soon while APP_STORE_URL is null', () => {
+  test('returns only the unified App Store CTA and stays Coming Soon while APP_STORE_URL is null', () => {
     expect(APP_STORE_URL).toBeNull()
     const actions = resolveDownloads(null)
-    const mac = actions.find((a) => a.id === 'mac-dmg')
-    const store = actions.find((a) => a.id === 'app-store')
+    expect(actions).toHaveLength(1)
+    const store = actions[0]
 
-    expect(mac?.available).toBe(true)
-    expect(mac?.href).toBe('https://github.com/chronista-club/lnx/releases/latest')
+    expect(store?.id).toBe('app-store')
+    expect(store?.primary).toBe(true)
     expect(store?.available).toBe(false)
     expect(store?.href).toBeNull()
   })
@@ -80,7 +80,8 @@ describe('download CTA single-constant switching', () => {
   test('activating App Store URL enables the store CTA without touching component logic', () => {
     const storeUrl = 'https://apps.apple.com/jp/app/lnx-create/id0000000000'
     const actions = resolveDownloads(storeUrl)
-    const store = actions.find((a) => a.id === 'app-store')
+    expect(actions).toHaveLength(1)
+    const store = actions[0]
 
     expect(store?.available).toBe(true)
     expect(store?.href).toBe(storeUrl)

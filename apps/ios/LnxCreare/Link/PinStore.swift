@@ -7,6 +7,8 @@ protocol PinStore: Sendable {
     func certificate(for serverName: String) -> Data?
     /// トークンの無い頃にペアリングした pin には無い
     func token(for serverName: String) -> String?
+    /// 過去に 1 台でもペアリング済み（トークン保存済み）の Mac があるか
+    func hasAnyPairedServer() -> Bool
     /// 証明書とトークンは組で置き換える（token が nil なら、前のトークンは消す）
     func save(_ certificate: Data, token: String?, for serverName: String)
     func remove(for serverName: String)
@@ -18,6 +20,9 @@ final class MemoryPinStore: PinStore {
 
     func certificate(for serverName: String) -> Data? { pins.withLock { $0[serverName]?.certificate } }
     func token(for serverName: String) -> String? { pins.withLock { $0[serverName]?.token } }
+    func hasAnyPairedServer() -> Bool {
+        pins.withLock { $0.values.contains { ($0.token?.isEmpty == false) } }
+    }
     func save(_ certificate: Data, token: String?, for serverName: String) {
         pins.withLock { $0[serverName] = (certificate, token) }
     }
@@ -55,6 +60,13 @@ final class CachedPinStore: PinStore {
         return read
     }
 
+    func hasAnyPairedServer() -> Bool {
+        if cache.withLock({ $0.tokens.values.contains { ($0?.isEmpty == false) } }) {
+            return true
+        }
+        return base.hasAnyPairedServer()
+    }
+
     func save(_ certificate: Data, token: String?, for serverName: String) {
         base.save(certificate, token: token, for: serverName)
         cache.withLock {
@@ -82,6 +94,17 @@ struct KeychainPinStore: PinStore {
 
     func token(for serverName: String) -> String? {
         read(tokenService, serverName).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func hasAnyPairedServer() -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: tokenService,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
     }
 
     func save(_ certificate: Data, token: String?, for serverName: String) {

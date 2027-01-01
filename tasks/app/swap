@@ -85,6 +85,7 @@ def run_build(staging)
     Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(spk, "Updater.app"))
     Lnx.run("codesign", "--force", "--options", "runtime", "--sign", dev_id, File.join(contents, "Frameworks", "Sparkle.framework"))
     Lnx.run("codesign", "--force", "--options", "runtime", "--identifier", SERVICE_LABEL, "--sign", dev_id, File.join(contents, "MacOS", "lnx-server"))
+    Lnx.run("codesign", "--force", "--options", "runtime", "--identifier", "tech.anycreative.lnx-cli", "--sign", dev_id, File.join(contents, "MacOS", "lnx"))
     Lnx.run("codesign", "--force", "--options", "runtime", "--entitlements", ent, "--sign", dev_id, File.join(contents, "MacOS", "LnxCreare"))
     Lnx.run("codesign", "--force", "--options", "runtime", "--entitlements", ent, "--sign", dev_id, staging)
   end

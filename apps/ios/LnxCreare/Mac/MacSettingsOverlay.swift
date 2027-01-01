@@ -2,12 +2,45 @@
 import AppKit
 import SwiftUI
 
-/// 1st ビューの上に重なる設定メタレイヤー（一般・サーバ・QR 連携・診断/トレース）
+/// アプリ同梱 `lnx` CLI / MCP サーバ向けのセットアップ文字列を生成する純粋ヘルパ
+enum BundledCliSetup {
+    static func cliExecutableURL(bundleURL: URL = Bundle.main.bundleURL) -> URL {
+        bundleURL.appending(path: "Contents/MacOS/lnx")
+    }
+
+    static func symlinkCommand(cliPath: String) -> String {
+        let escaped = cliPath.replacingOccurrences(of: "'", with: "'\\''")
+        return "mkdir -p ~/.local/bin && ln -sf '\(escaped)' ~/.local/bin/lnx"
+    }
+
+    static func mcpConfigJSON(cliPath: String) -> String {
+        let payload: [String: Any] = [
+            "mcpServers": [
+                "lnx": [
+                    "command": cliPath,
+                    "args": ["mcp"],
+                ],
+            ],
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        ),
+        let text = String(data: data, encoding: .utf8)
+        else {
+            return "{}"
+        }
+        return text
+    }
+}
+
+/// 1st ビューの上に重なる設定メタレイヤー（一般・サーバ・QR 連携・CLI / MCP・診断/トレース）
 struct MacSettingsOverlay: View {
     enum Section: String, CaseIterable, Identifiable {
         case general
         case server
         case pairing
+        case cli
         case diagnostics
 
         var id: String { rawValue }
@@ -20,6 +53,8 @@ struct MacSettingsOverlay: View {
                 L10n.tr(lang, en: "Server", ja: "サーバ", de: "Server")
             case .pairing:
                 L10n.tr(lang, en: "QR Pairing", ja: "QR 連携", de: "QR-Kopplung")
+            case .cli:
+                L10n.tr(lang, en: "CLI & MCP", ja: "CLI / MCP", de: "CLI & MCP")
             case .diagnostics:
                 L10n.tr(lang, en: "Diagnostics", ja: "診断・トレース", de: "Diagnose")
             }
@@ -30,6 +65,7 @@ struct MacSettingsOverlay: View {
             case .general: "slider.horizontal.3"
             case .server: "server.rack"
             case .pairing: "qrcode"
+            case .cli: "terminal"
             case .diagnostics: "waveform.path.ecg"
             }
         }
@@ -48,6 +84,8 @@ struct MacSettingsOverlay: View {
     @Binding var selectedSection: Section
     @State private var pairingPhase: PairingPhase = .idle
     @State private var copiedURL = false
+    @State private var copiedCliCommand = false
+    @State private var copiedMcpJSON = false
 
     private enum PairingPhase {
         case idle
@@ -200,6 +238,8 @@ struct MacSettingsOverlay: View {
             serverSection
         case .pairing:
             pairingSection
+        case .cli:
+            cliSection
         case .diagnostics:
             diagnosticsSection
         }
@@ -477,6 +517,108 @@ struct MacSettingsOverlay: View {
         }
     }
 
+    private var cliSection: some View {
+        let cliPath = BundledCliSetup.cliExecutableURL().path
+        let symlinkCmd = BundledCliSetup.symlinkCommand(cliPath: cliPath)
+        let mcpJSON = BundledCliSetup.mcpConfigJSON(cliPath: cliPath)
+
+        return VStack(alignment: .leading, spacing: 20) {
+            sectionTitle(
+                L10n.tr(lang, en: "CLI & MCP Integration", ja: "CLI & MCP 連携", de: "CLI- & MCP-Integration"),
+                subtitle: L10n.tr(
+                    lang,
+                    en: "Set up the bundled lnx command and MCP server for terminals and AI agents.",
+                    ja: "アプリ同梱の lnx コマンドと AI エージェント用 MCP サーバのセットアップ",
+                    de: "Integrierten lnx-Befehl und MCP-Server für Terminal und KI-Agenten einrichten."
+                )
+            )
+
+            settingsCard(title: L10n.tr(lang, en: "Terminal CLI (lnx)", ja: "ターミナル CLI (lnx)", de: "Terminal-CLI (lnx)")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(
+                        L10n.tr(
+                            lang,
+                            en: "Inspect live patchbay graphs (lnx graph --format kdl / drawio) or switch rack profiles from your terminal.",
+                            ja: "パッチベイ結線グラフ（lnx graph --format kdl / drawio）やプロファイル切替をターミナルから実行できます。",
+                            de: "Patchbay-Graphen (lnx graph --format kdl / drawio) oder Rack-Profile direkt im Terminal steuern."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.68))
+
+                    Text(symlinkCmd)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(0.88))
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    HStack(spacing: 10) {
+                        Button(
+                            copiedCliCommand
+                                ? L10n.tr(lang, en: "Copied", ja: "コピー済み", de: "Kopiert")
+                                : L10n.tr(lang, en: "Copy Command", ja: "コマンドをコピー", de: "Befehl kopieren")
+                        ) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(symlinkCmd, forType: .string)
+                            copiedCliCommand = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Text(
+                            L10n.tr(
+                                lang,
+                                en: "If needed, add export PATH=\"$HOME/.local/bin:$PATH\" to ~/.zshrc.",
+                                ja: "PATH 未登録なら ~/.zshrc に export PATH=\"$HOME/.local/bin:$PATH\" を追記",
+                                de: "Falls nötig, export PATH=\"$HOME/.local/bin:$PATH\" in ~/.zshrc ergänzen."
+                            )
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.48))
+                        .lineLimit(2)
+                    }
+                }
+            }
+
+            settingsCard(title: L10n.tr(lang, en: "AI Agents (MCP Server)", ja: "AI エージェント (MCP サーバ)", de: "KI-Agenten (MCP-Server)")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(
+                        L10n.tr(
+                            lang,
+                            en: "Paste this into Claude Desktop, Claude Code, or Cursor MCP settings (no PATH setup required).",
+                            ja: "Claude Desktop / Claude Code / Cursor 等の MCP 設定に貼り付けるだけで結線グラフ取得やルーティング操作が使えます（PATH 通し不要）。",
+                            de: "In Claude Desktop, Claude Code oder Cursor MCP-Konfiguration einfügen (kein PATH erforderlich)."
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.68))
+
+                    Text(mcpJSON)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.white.opacity(0.88))
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    Button(
+                        copiedMcpJSON
+                            ? L10n.tr(lang, en: "Copied", ja: "コピー済み", de: "Kopiert")
+                            : L10n.tr(lang, en: "Copy MCP Config", ja: "MCP 設定をコピー", de: "MCP-Konfiguration kopieren")
+                    ) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(mcpJSON, forType: .string)
+                        copiedMcpJSON = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
     private var diagnosticsSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             sectionTitle(
@@ -550,7 +692,7 @@ struct MacSettingsOverlay: View {
     // MARK: - Helpers
 
     private var appVersionLabel: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.1"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"
         return "v\(short) (\(build))"
     }

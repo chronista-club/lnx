@@ -114,8 +114,16 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let rendered = fetch_graph(&opts, format.into(), connected_only).await?;
             if let Some(path) = output {
-                std::fs::write(&path, rendered)
-                    .with_context(|| format!("failed to write {}", path.display()))?;
+                std::fs::write(&path, rendered).with_context(|| {
+                    if std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some() {
+                        format!(
+                            "failed to write {} (in App Store sandboxed CLI, use shell redirection: lnx graph > file)",
+                            path.display()
+                        )
+                    } else {
+                        format!("failed to write {}", path.display())
+                    }
+                })?;
                 eprintln!("wrote patchbay graph to {}", path.display());
             } else {
                 print!("{rendered}");

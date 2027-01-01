@@ -9,7 +9,7 @@ export interface LocalizedText {
 }
 
 export interface DownloadAction {
-  id: 'mac-dmg' | 'app-store'
+  id: 'app-store'
   label: LocalizedText
   sublabel: LocalizedText
   badge?: LocalizedText

@@ -166,6 +166,44 @@ verify_entitlements() {
     fi
 }
 
+verify_cli_entitlements() {
+    local target_bin="$1"
+    local tmp_ent
+    tmp_ent="$(mktemp "${TMPDIR:-/tmp}/lnx-cli-entitlements.XXXXXX")"
+    if ! codesign -d --entitlements :- "$target_bin" >"$tmp_ent" 2>/dev/null; then
+        rm -f "$tmp_ent"
+        echo "検証失敗: ${target_bin} の entitlements を読み取れません" >&2
+        exit 1
+    fi
+    local ent_xml
+    ent_xml="$(cat "$tmp_ent")"
+    for key in \
+        "com.apple.security.app-sandbox" \
+        "com.apple.security.network.client"
+    do
+        local val
+        val="$(/usr/libexec/PlistBuddy -c "Print :${key}" "$tmp_ent" 2>/dev/null || true)"
+        if [ "$val" != "true" ]; then
+            rm -f "$tmp_ent"
+            echo "検証失敗: ${target_bin} の必須 entitlement ${key} が true ではありません (${val:-missing})" >&2
+            exit 1
+        fi
+    done
+    rm -f "$tmp_ent"
+    if ! printf '%s' "$ent_xml" | grep -q "<string>${APP_GROUP}</string>"; then
+        echo "検証失敗: ${target_bin} に App Group ${APP_GROUP} がありません" >&2
+        exit 1
+    fi
+    if printf '%s' "$ent_xml" | grep -q "com.apple.security.inherit"; then
+        echo "検証失敗: ${target_bin} に com.apple.security.inherit が付いています" >&2
+        exit 1
+    fi
+    if printf '%s' "$ent_xml" | grep -q "disable-library-validation"; then
+        echo "検証失敗: ${target_bin} に MAS 禁止の disable-library-validation が付いています" >&2
+        exit 1
+    fi
+}
+
 build_ios() {
     local archive="$OUT_DIR/LnxCreare-iOS.xcarchive"
     rm -rf "$archive"
@@ -258,6 +296,7 @@ build_mac() {
     test -f "$contents/Resources/AppIcon.icns" || { echo "macOS AppIcon.icns が見つかりません" >&2; exit 1; }
     test -f "$contents/Resources/PrivacyInfo.xcprivacy" || { echo "macOS PrivacyInfo.xcprivacy が見つかりません（ITMS-91053）" >&2; exit 1; }
     test -x "$contents/MacOS/lnx-server" || { echo "同梱 lnx-server が見つかりません" >&2; exit 1; }
+    test -x "$contents/MacOS/lnx" || { echo "同梱 lnx CLI が見つかりません" >&2; exit 1; }
     test -f "$contents/Library/LaunchAgents/tech.anycreative.lnx-server.plist" || { echo "同梱 LaunchAgent plist が見つかりません" >&2; exit 1; }
 
     local cat_type
@@ -269,8 +308,9 @@ build_mac() {
 
     verify_entitlements "$app"
     verify_entitlements "$contents/MacOS/lnx-server"
+    verify_cli_entitlements "$contents/MacOS/lnx"
     "$REPO_ROOT/scripts/verify-macos-rpaths.sh" "$app"
-    echo "    ✓ [macOS MAS] 検証 OK（Sparkle 除外・App Sandbox・ROTO serial/USB・App Group ${APP_GROUP}・LC_RPATH 確認済み）: $archive"
+    echo "    ✓ [macOS MAS] 検証 OK（Sparkle 除外・App Sandbox・ROTO serial/USB・同梱 lnx CLI・App Group ${APP_GROUP}・LC_RPATH 確認済み）: $archive"
 
     if [ "$MODE" != "archive" ]; then
         local export_plist="$OUT_DIR/ExportOptions-macOS.plist"

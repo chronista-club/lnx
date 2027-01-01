@@ -219,17 +219,31 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard !started else { return }
         started = true
-        peripheralManager = CBPeripheralManager(delegate: self, queue: .main)
+        // Bluetooth TCC アラートが初回起動 0 秒目に飛ばないよう、
+        // CBPeripheralManager は l6max 実機接続＆ペアリング情報取得後まで遅延初期化する
         loopTask = Task { [weak self] in
             await self?.maintainLoopbackLink()
         }
     }
 
+    private func ensureBlePeripheralStartedIfNeeded() {
+        guard latestSnapshot?.hardwarePresent == true,
+              let pairingToken, !pairingToken.isEmpty
+        else { return }
+        if peripheralManager == nil {
+            peripheralManager = CBPeripheralManager(delegate: self, queue: .main)
+        } else {
+            configureBleAdvertisingIfReady()
+        }
+    }
+
     private func maintainLoopbackLink() async {
         while !Task.isCancelled {
+            if pairingToken == nil || serverName == nil || certificateDER == nil {
+                await refreshLocalIdentity()
+            }
             if !(await bridge.isConnected) {
                 agentConnected = false
-                await refreshLocalIdentity()
                 do {
                     try await bridge.connect(
                         target: .localDaemon(port: LnxDefaults.port),
@@ -244,11 +258,11 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
                     if let snap = try? await bridge.getSurface(gearId: "l6max") {
                         latestSnapshot = snap
                     }
-                    configureBleAdvertisingIfReady()
                 } catch {
                     agentConnected = false
                 }
             }
+            ensureBlePeripheralStartedIfNeeded()
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -284,6 +298,7 @@ final class MacConsoleAgentHost: NSObject, CBPeripheralManagerDelegate {
         case "surface_changed":
             if let snap = envelope.payload.snapshot {
                 latestSnapshot = snap
+                ensureBlePeripheralStartedIfNeeded()
                 broadcastBle(
                     BleRpcMessage(
                         kind: "surface_changed",

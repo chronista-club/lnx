@@ -74,7 +74,11 @@ struct ConnectingView: View {
         }
         .onAppear {
             #if !os(macOS)
-            BleConsoleCentralClient.shared.startScanning()
+            // 初回起動 0 秒目の不要な Bluetooth 権限ダイアログを避けるため、
+            // 既にペアリング済み Mac のトークンがあるときだけ BLE Direct を自動探索する
+            if CachedPinStore.shared.hasAnyPairedServer() {
+                BleConsoleCentralClient.shared.startScanning()
+            }
             #endif
         }
         .onDisappear {

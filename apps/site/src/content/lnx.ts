@@ -7,38 +7,22 @@ import type { DownloadAction, PortalSpec } from './schema'
  */
 export const APP_STORE_URL: string | null = null
 
-export const MAC_RELEASES_URL = 'https://github.com/chronista-club/lnx/releases/latest'
-
 export function resolveDownloads(appStoreUrl: string | null = APP_STORE_URL): DownloadAction[] {
   const storeReady = Boolean(appStoreUrl && appStoreUrl.trim().length > 0)
   return [
     {
-      id: 'mac-dmg',
-      label: {
-        ja: 'Mac 版をダウンロード (.dmg)',
-        en: 'Download for Mac (.dmg)',
-      },
-      sublabel: {
-        ja: 'Apple Silicon · Developer ID 署名済 · 自動更新対応',
-        en: 'Apple Silicon · Developer ID Signed · Auto-Update',
-      },
-      href: MAC_RELEASES_URL,
-      available: true,
-      primary: true,
-    },
-    {
       id: 'app-store',
       label: {
-        ja: 'App Store (iPad / iPhone / Mac)',
-        en: 'App Store (iPad / iPhone / Mac)',
+        ja: 'App Store で入手 (Mac / iPad / iPhone)',
+        en: 'Download on the App Store (Mac / iPad / iPhone)',
       },
       sublabel: {
         ja: storeReady
-          ? 'iOS / iPadOS / macOS ユニバーサル配信'
-          : 'iOS / iPadOS / macOS 版は審査・公開準備中',
+          ? 'macOS · iPadOS · iOS ユニバーサル配信'
+          : 'macOS · iPadOS · iOS ユニバーサル版 — 公開準備中',
         en: storeReady
-          ? 'Universal app for iOS, iPadOS, and macOS'
-          : 'iOS, iPadOS, and macOS Store release in preparation',
+          ? 'Universal app for macOS, iPadOS, and iOS'
+          : 'Universal app for macOS, iPadOS, and iOS — In preparation',
       },
       badge: storeReady
         ? undefined
@@ -48,7 +32,7 @@ export function resolveDownloads(appStoreUrl: string | null = APP_STORE_URL): Do
           },
       href: storeReady ? appStoreUrl!.trim() : null,
       available: storeReady,
-      primary: false,
+      primary: true,
     },
   ]
 }
@@ -288,12 +272,12 @@ export const lnxPortal: PortalSpec = {
       {
         step: '01',
         title: {
-          ja: 'Lnx Create を起動し、メニューバー常駐をオンにする',
-          en: 'Launch Lnx Create and Enable the Menu Bar Server',
+          ja: 'Lnx Create を起動し、常駐サーバをオンにする',
+          en: 'Launch Lnx Create and Start the Background Server',
         },
         body: {
-          ja: 'Mac 版 Lnx Create を開くとメニューバーに lnx アイコンが現れます。「開始（常駐登録）」を押すと macOS 標準の SMAppService により lnx-server がバックグラウンドで常駐し、再起動後も自動で立ち上がります。',
-          en: 'Open Lnx Create on your Mac and enable background service from the menu bar. macOS SMAppService keeps lnx-server resident automatically across reboots.',
+          ja: 'Mac 版 Lnx Create を開き、画面上部またはメニューバーの「開始」を押すと macOS 標準の SMAppService により lnx-server がバックグラウンドで常駐し、再起動後も自動で立ち上がります。',
+          en: 'Open Lnx Create on your Mac and click Start at the top bar or in the menu bar. macOS SMAppService keeps lnx-server resident automatically across reboots.',
         },
       },
       {
@@ -310,12 +294,12 @@ export const lnxPortal: PortalSpec = {
       {
         step: '03',
         title: {
-          ja: 'iPad / iPhone からペアリング QR を読み取る（任意）',
-          en: 'Scan the Pairing QR from iPad or iPhone (Optional)',
+          ja: 'iPad / iPhone から「QR 連携」ボタンでペアリング（任意）',
+          en: 'Pair iPad or iPhone with the “QR Pair” Button (Optional)',
         },
         body: {
-          ja: 'Mac 側の「ペアリング QR」を表示し、同一 LAN 上の iPad / iPhone 版 Lnx Create で読み取ります。TLS 証明書ピンニングとペアリングトークンが自動保存され、手元のタッチ画面から Rack と場を常時コントロールできます。',
-          en: 'Open the Pairing QR on your Mac and scan it with Lnx Create on iPad or iPhone on the same LAN. Certificate pinning and token auth configure automatically.',
+          ja: 'Mac 版右上の「QR 連携」ボタンをワンクリックして QR を表示し、同一 LAN 上の iPad / iPhone 版 Lnx Create で読み取ります。TLS 証明書ピンニングとトークンが自動保存され、Main Rack の機材状態とルーティングが手元にリアルタイム同期されます。',
+          en: 'Click “QR Pair” at the top right of Lnx Create on your Mac and scan it from iPad or iPhone on the same LAN. Certificate pinning and token auth configure automatically for live Main Rack sync and routing.',
         },
       },
     ],
@@ -327,8 +311,8 @@ export const lnxPortal: PortalSpec = {
           en: 'Patchbay CLI & AI Agent (MCP) Integration',
         },
         body: {
-          ja: 'コマンドラインや MCP 対応エージェントから、現在の機材とアプリの結線状態を KDL や Draw.io ダイアグラムとして取得・変更できます。',
-          en: 'Inspect or switch live gear-to-app routing from your terminal or any MCP-capable AI agent in KDL, JSON, or Draw.io format.',
+          ja: 'lnx CLI / MCP バイナリは App Store 版 Lnx Create に同梱されています。Mac 版の「設定 › CLI / MCP」からシンボリックリンク作成コマンドや MCP 設定 JSON をワンクリックでコピーしてすぐ使えます。',
+          en: 'The lnx CLI and MCP binary ships inside the App Store edition of Lnx Create. Open “Settings › CLI & MCP” on your Mac to copy the symlink command or ready-to-paste MCP JSON in one click.',
         },
         bullets: [
           {
@@ -503,18 +487,18 @@ lnx mcp`,
           en: 'What if my iPad cannot find my Mac on the network?',
         },
         a: {
-          ja: '① 両端末が同じ Wi-Fi / LAN（ゲスト Wi-Fi の端末分離がオフのネットワーク）に接続されていること、② iOS / macOS の「システム設定 ＞ プライバシーとセキュリティ ＞ ローカルネットワーク」で Lnx Create が許可されていること、③ Mac 側でペアリング QR を新しく開いてスキャンしていることを確認してください。',
-          en: 'Verify that (1) both devices are on the same non-isolated Wi-Fi/LAN, (2) Local Network permission is enabled for Lnx Create in Privacy & Security settings, and (3) you scanned a fresh Pairing QR from the Mac menu bar.',
+          ja: '① 両端末が同じ Wi-Fi / LAN（ゲスト Wi-Fi の端末分離がオフのネットワーク）に接続されていること、② iOS / macOS の「システム設定 ＞ プライバシーとセキュリティ ＞ ローカルネットワーク」で Lnx Create が許可されていること、③ Mac 版右上の「QR 連携」ボタン（またはメニューバー）で最新の QR を表示してスキャンしていることを確認してください。',
+          en: 'Verify that (1) both devices are on the same non-isolated Wi-Fi/LAN, (2) Local Network permission is enabled for Lnx Create in Privacy & Security settings, and (3) you scanned a fresh QR code from the “QR Pair” button at the top right of Lnx Create on your Mac.',
         },
       },
       {
         q: {
-          ja: '直接ダウンロード版（.dmg）と App Store 版の違いはありますか？',
-          en: 'What is the difference between the direct .dmg download and the App Store edition?',
+          ja: 'パッチベイ CLI（lnx）や MCP サーバはどうやって使いますか？',
+          en: 'How do I install the Patchbay CLI (lnx) or MCP server?',
         },
         a: {
-          ja: '基本の機材ルーティングと iPad 連携は共通です。App Store 版は Apple の App Sandbox 内で動作し OS 標準アップデートで更新されます。GitHub Releases の直接配布版（.dmg）は Developer ID 署名と Sparkle によるアプリ内自動更新に対応しています。',
-          en: 'Core gear routing and iPad sync work identically. The App Store edition runs inside Apple App Sandbox with Store updates, while the direct .dmg edition is Developer ID signed with built-in Sparkle updates.',
+          ja: 'App Store 版 Lnx Create のアプリ本体に同梱されているため、別のダウンロードは不要です。Mac 版の「設定 › CLI / MCP」から PATH 登録コマンドや Claude Desktop / Claude Code / Cursor 向けの MCP 設定 JSON をワンクリックでコピーできます。',
+          en: 'The lnx CLI/MCP binary is bundled right inside Lnx Create from the App Store—no separate download required. Open “Settings › CLI & MCP” on your Mac to copy the symlink command or MCP JSON configuration.',
         },
       },
       {

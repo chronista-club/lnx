@@ -24,20 +24,25 @@ case "${CONFIGURATION}" in
     *) PROFILE=debug; FLAG= ;;
 esac
 
-echo "lnx-server を build（${PROFILE}）"
+echo "lnx-server & lnx-cli を build（${PROFILE}）"
 # shellcheck disable=SC2086 # FLAG は空か 1 語
 env -i HOME="${HOME}" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}" PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-    cargo build -q -p lnx-server ${FLAG} --manifest-path "${ROOT}/Cargo.toml"
+    cargo build -q -p lnx-server -p lnx-cli ${FLAG} --manifest-path "${ROOT}/Cargo.toml"
 SOURCE="${ROOT}/target/${PROFILE}/lnx-server"
+CLI_SOURCE="${ROOT}/target/${PROFILE}/lnx"
 [ -x "${SOURCE}" ] || { echo "error: ${SOURCE} が無い（cargo build の成果物）" >&2; exit 1; }
+[ -x "${CLI_SOURCE}" ] || { echo "error: ${CLI_SOURCE} が無い（cargo build の成果物）" >&2; exit 1; }
 
 CONTENTS="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
 DEST="${CONTENTS}/MacOS/lnx-server"
+CLI_DEST="${CONTENTS}/MacOS/lnx"
 AGENTS="${CONTENTS}/Library/LaunchAgents"
 mkdir -p "${CONTENTS}/MacOS" "${AGENTS}"
 # 走っている常駐の実行ファイルを壊さないよう、隣に写してから rename で差し替える
 cp "${SOURCE}" "${DEST}.new"
 mv -f "${DEST}.new" "${DEST}"
+cp "${CLI_SOURCE}" "${CLI_DEST}.new"
+mv -f "${CLI_DEST}.new" "${CLI_DEST}"
 cp "${PROJECT_DIR}/LaunchAgents/tech.anycreative.lnx-server.plist" "${AGENTS}/"
 plutil -lint -s "${AGENTS}/tech.anycreative.lnx-server.plist"
 
@@ -46,11 +51,17 @@ plutil -lint -s "${AGENTS}/tech.anycreative.lnx-server.plist"
 # identity が無い（署名しないビルド）なら ad-hoc
 if [ "${LNX_APP_STORE:-0}" = "1" ]; then
     SERVER_ENTITLEMENTS="${PROJECT_DIR}/Entitlements/LnxServer-AppStore-macOS.entitlements"
+    CLI_ENTITLEMENTS="${PROJECT_DIR}/Entitlements/LnxCli-AppStore-macOS.entitlements"
     codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
         --entitlements "${SERVER_ENTITLEMENTS}" \
         --identifier tech.anycreative.lnx-server "${DEST}"
+    codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
+        --entitlements "${CLI_ENTITLEMENTS}" \
+        --identifier tech.anycreative.lnx-cli "${CLI_DEST}"
 else
     codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
         --identifier tech.anycreative.lnx-server "${DEST}"
+    codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
+        --identifier tech.anycreative.lnx-cli "${CLI_DEST}"
 fi
-echo "同梱: ${DEST}"
+echo "同梱: ${DEST}, ${CLI_DEST}"
