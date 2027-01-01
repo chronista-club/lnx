@@ -1,8 +1,14 @@
-#if os(macOS)
 import Foundation
+import LnxClient
 
 // Gear ステータス一覧の純粋計算層（[calculations]）。
 // 「挿さっている（presence）」と「担当（assignment）」と「握っている（holder）」と「phase」は別の事実なので別の列に出し、潰さない。
+
+struct GearSummary: Sendable, Equatable {
+    var present: Int
+    var releasingStuck: Int
+    var errors: Int
+}
 
 /// Snapshot の GearView から一覧表示に要る事実だけを写した値型
 struct GearFacts: Sendable, Equatable {
@@ -263,4 +269,65 @@ extension GearRow {
         return parts.joined(separator: " / ")
     }
 }
-#endif
+
+/// LnxClient.Snapshot を Mac / iOS 共通の GearSummary / GearFacts / GearRow へ投影する純粋関数
+enum GearSnapshotProjector {
+    static func project(
+        _ snapshot: Snapshot,
+        stuckGearIDs: Set<String> = [],
+        fallbackMakerModel: ((String) -> (String?, String?))? = nil,
+        hasAsset: ((String) -> Bool)? = nil
+    ) -> (summary: GearSummary, facts: [GearFacts], rows: [GearRow]) {
+        var present = 0
+        var errors = 0
+        var stuckCount = 0
+        var factsList: [GearFacts] = []
+        factsList.reserveCapacity(snapshot.gears.count)
+
+        for g in snapshot.gears {
+            if g.present { present += 1 }
+            if g.error != nil || g.configError != nil { errors += 1 }
+            let isStuck = g.phase == "releasing" && stuckGearIDs.contains(g.gearID)
+            if isStuck { stuckCount += 1 }
+
+            let lookupID = g.assetID ?? g.profileID
+            let catalogEntry = GearCatalog.entry(for: lookupID)
+            let fallbackMM = fallbackMakerModel?(lookupID) ?? (catalogEntry?.maker, catalogEntry?.model)
+            let wireMaker = g.maker.flatMap { $0.isEmpty ? nil : $0 }
+            let wireModel = g.model.flatMap { $0.isEmpty ? nil : $0 }
+            let assetAvailable = hasAsset?(lookupID) ?? (catalogEntry?.hasModel3D ?? false)
+
+            factsList.append(
+                GearFacts(
+                    id: g.gearID,
+                    name: g.name,
+                    present: g.present,
+                    assignedTo: g.assignment.clientID,
+                    revision: g.assignment.revision,
+                    held: g.lease != nil,
+                    heldByMe: !snapshot.sessionID.isEmpty && g.lease?.sessionID == snapshot.sessionID,
+                    phase: g.phase,
+                    releasingTo: g.releasingTo,
+                    error: g.error,
+                    releasingStuck: isStuck,
+                    hasGearAsset: assetAvailable,
+                    maker: wireMaker ?? fallbackMM.0,
+                    model: wireModel ?? fallbackMM.1,
+                    configuring: g.configuring ?? false,
+                    currentSetup: g.currentSetup,
+                    configError: g.configError,
+                    kind: g.kind.flatMap { $0.isEmpty ? nil : $0 } ?? catalogEntry?.kind ?? "custom",
+                    capabilities: g.capabilities ?? catalogEntry?.capabilities ?? [],
+                    usbID: g.usbID,
+                    serial: g.serial,
+                    firmware: g.firmware,
+                    midiCiPe: g.midiCiPE ?? false,
+                    lastMidiSummary: g.lastMIDISummary
+                )
+            )
+        }
+
+        let summary = GearSummary(present: present, releasingStuck: stuckCount, errors: errors)
+        return (summary, factsList, gearStatusRows(factsList))
+    }
+}

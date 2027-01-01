@@ -1,7 +1,6 @@
-#if os(macOS)
 import Foundation
 
-// Mac 版コクピット（A案: オールインワン・ダッシュボード）の純粋計算層（[data + calculations]）。
+// Mac / iOS 共通コクピットの純粋計算層（[data + calculations]）。
 
 enum CockpitStatusTone: Sendable, Equatable {
     case running
@@ -9,6 +8,47 @@ enum CockpitStatusTone: Sendable, Equatable {
     case stopped
 }
 
+struct CompanionHeaderSnapshot: Sendable, Equatable {
+    var serverName: String
+    var versionLabel: String?
+    var heartbeatLine: String
+    var presentCount: Int
+    var activeCount: Int
+    var attentionCount: Int
+
+    static func make(
+        linkState: LinkState,
+        heartbeat: Heartbeat?,
+        gearRows: [GearRow],
+        summary: GearSummary,
+        in lang: AppLanguage = .ja
+    ) -> CompanionHeaderSnapshot {
+        let serverName: String
+        let versionLabel: String?
+        if case .connected(let welcome) = linkState {
+            serverName = welcome.serverName
+            versionLabel = welcome.serverVersion.isEmpty ? nil : "v\(welcome.serverVersion)"
+        } else {
+            serverName = "lnx"
+            versionLabel = nil
+        }
+
+        let activeCount = gearRows.filter { gearPhaseTone($0.phase) == .active }.count
+        let attentionRowsCount = gearRows.filter { $0.tone == .attention }.count
+        let attentionCount = max(summary.errors + summary.releasingStuck, attentionRowsCount)
+
+        return CompanionHeaderSnapshot(
+            serverName: serverName,
+            versionLabel: versionLabel,
+            heartbeatLine: LnxHomeView.heartbeatText(heartbeat, in: lang),
+            presentCount: summary.present,
+            activeCount: activeCount,
+            attentionCount: attentionCount
+        )
+    }
+}
+
+#if os(macOS)
 struct CockpitHeaderSnapshot: Sendable, Equatable {
     var tone: CockpitStatusTone
     var badgeLabel: String
@@ -101,6 +141,7 @@ struct CockpitHeaderSnapshot: Sendable, Equatable {
         )
     }
 }
+#endif
 
 enum RackUnitLiveState: Sendable, Equatable {
     case active(holder: String)
@@ -209,4 +250,3 @@ enum CockpitRegistryState: Sendable, Equatable {
         return servers.isEmpty ? .empty : .listed(servers)
     }
 }
-#endif

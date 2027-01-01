@@ -2,12 +2,6 @@
 import Foundation
 import LnxClient
 
-struct GearSummary: Sendable, Equatable {
-    var present: Int
-    var releasingStuck: Int
-    var errors: Int
-}
-
 struct GearProbeResult: Sendable, Equatable {
     var connected: Bool
     var serviceVersion: String?
@@ -139,13 +133,19 @@ actor GearProbe: GearProbing {
                 snapshot = try await connect(url).1
             }
             let now = Date()
-            let summary = summarize(snapshot, now: now)
+            let stuckIDs = updateStuckGearIDs(snapshot, now: now)
+            let projected = GearSnapshotProjector.project(
+                snapshot,
+                stuckGearIDs: stuckIDs,
+                fallbackMakerModel: { [self] id in self.makerModel(id) },
+                hasAsset: { [self] id in self.hasAsset(id) }
+            )
             return GearProbeResult(
                 connected: true,
                 serviceVersion: snapshot.service?.version,
                 serviceExecutable: snapshot.service?.executable,
-                summary: summary,
-                gears: facts(snapshot, now: now),
+                summary: projected.summary,
+                gears: projected.facts,
                 clients: snapshot.clients ?? [],
                 rack: snapshot.rack ?? RackView()
             )
@@ -230,60 +230,19 @@ actor GearProbe: GearProbing {
         return (nil, nil)
     }
 
-    private func facts(_ snapshot: Snapshot, now: Date) -> [GearFacts] {
-        snapshot.gears.map { g in
-            let stuck = g.phase == "releasing"
-                && releasingSince[g.gearID].map { now.timeIntervalSince($0) > stuckAfter } == true
-            let fallbackMM = makerModel(g.assetID ?? g.profileID)
-            let wireMaker = g.maker.flatMap { $0.isEmpty ? nil : $0 }
-            let wireModel = g.model.flatMap { $0.isEmpty ? nil : $0 }
-            let catalogEntry = GearCatalog.entry(for: g.assetID ?? g.profileID)
-            return GearFacts(
-                id: g.gearID,
-                name: g.name,
-                present: g.present,
-                assignedTo: g.assignment.clientID,
-                revision: g.assignment.revision,
-                held: g.lease != nil,
-                heldByMe: g.lease?.sessionID == snapshot.sessionID,
-                phase: g.phase,
-                releasingTo: g.releasingTo,
-                error: g.error,
-                releasingStuck: stuck,
-                hasGearAsset: hasAsset(g.assetID ?? g.profileID),
-                maker: wireMaker ?? fallbackMM.0,
-                model: wireModel ?? fallbackMM.1,
-                configuring: g.configuring ?? false,
-                currentSetup: g.currentSetup,
-                configError: g.configError,
-                kind: g.kind ?? catalogEntry?.kind ?? "custom",
-                capabilities: g.capabilities ?? catalogEntry?.capabilities ?? [],
-                usbID: g.usbID,
-                serial: g.serial,
-                firmware: g.firmware,
-                midiCiPe: g.midiCiPE ?? false,
-                lastMidiSummary: g.lastMIDISummary
-            )
-        }
-    }
-
-    private func summarize(_ snapshot: Snapshot, now: Date) -> GearSummary {
-        var stuck = 0
-        var errors = 0
-        var present = 0
+    private func updateStuckGearIDs(_ snapshot: Snapshot, now: Date) -> Set<String> {
         var seen: Set<String> = []
-        for g in snapshot.gears {
-            if g.present { present += 1 }
-            if g.error != nil || g.configError != nil { errors += 1 }
-            if g.phase == "releasing" {
-                seen.insert(g.gearID)
-                let since = releasingSince[g.gearID] ?? now
-                releasingSince[g.gearID] = since
-                if now.timeIntervalSince(since) > stuckAfter { stuck += 1 }
+        var stuck: Set<String> = []
+        for g in snapshot.gears where g.phase == "releasing" {
+            seen.insert(g.gearID)
+            let since = releasingSince[g.gearID] ?? now
+            releasingSince[g.gearID] = since
+            if now.timeIntervalSince(since) > stuckAfter {
+                stuck.insert(g.gearID)
             }
         }
         releasingSince = releasingSince.filter { seen.contains($0.key) }
-        return GearSummary(present: present, releasingStuck: stuck, errors: errors)
+        return stuck
     }
 }
 #endif

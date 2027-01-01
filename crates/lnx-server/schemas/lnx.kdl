@@ -1,5 +1,5 @@
 // LNX サーバのプロトコル（docs/design/01-lnx-server-link.md, 05-voice-ble-gear-console.md）。
-// iPhone / iPad / Mac の Lnx Create が開く「窓」。1 本の接続に 3 つの channel。
+// iPhone / iPad / Mac の Lnx Create が開く「窓」。1 本の接続に 5 つの channel。
 //
 // どの channel も、開く前に unison.auth でペアリングトークンを提示した接続だけが使える。
 // 提示していない接続の要求には error { code: "unauthenticated" } を返して閉じる。
@@ -7,6 +7,7 @@
 // - session:  名乗り（Hello / Welcome）と心拍（Heartbeat、1 秒ごと）
 // - registry: LNX が知っているサーバの一覧（List）と、その変化（RegistryChanged）
 // - console:  .luau × KDL 駆動の Gear Surface 操作・実機常時双方向同期・@Generable 音声 Agent 中継
+// - rack:     Plug & Identify Rack のスナップショット同期・アプリ間ルーティング・プロファイル操作
 
 protocol "lnx" version="0.1.0" {
     namespace "club.chronista.lnx"
@@ -148,6 +149,106 @@ protocol "lnx" version="0.1.0" {
         }
 
         event "FieldEvent" {
+            field "kind" type="string" required=#true
+            field "snapshot" type="json" required=#true
+        }
+    }
+
+    channel "rack" from="client" lifetime="persistent" {
+        request "GetSnapshot" description="Fetch the current Rack snapshot (gears, clients, rack profile/order)." {
+            returns "RackSnapshotReply" {
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "AssignGear" description="Assign a gear unit to a client app or Off, with conflict detection and optional takeover." {
+            field "gear_id" type="string" required=#true
+            field "client_id" type="string"
+            field "expected_revision" type="int" required=#true
+            field "takeover" type="bool"
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "SelectRackProfile" description="Switch to a saved rack profile and apply its assignments." {
+            field "name" type="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "SaveRackProfile" description="Save or overwrite a rack profile with the current order and assignments." {
+            field "name" type="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "DeleteRackProfile" description="Delete a saved rack profile." {
+            field "name" type="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "ReorderRack" description="Reorder gear units in the active rack profile." {
+            field "gear_ids" type="array" items="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "UpdateGearMeta" description="Override maker, model, kind, and capabilities of a gear unit." {
+            field "gear_id" type="string" required=#true
+            field "maker" type="string" required=#true
+            field "model" type="string" required=#true
+            field "kind" type="string" required=#true
+            field "capabilities" type="array" items="string"
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "ForgetGear" description="Remove an unplugged gear unit from the registry." {
+            field "gear_id" type="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        request "ForgetClient" description="Remove a disconnected app from routing history." {
+            field "client_id" type="string" required=#true
+            returns "RackActionReply" {
+                field "ok" type="bool" required=#true
+                field "error_code" type="string"
+                field "error" type="string"
+                field "snapshot" type="json" required=#true
+            }
+        }
+
+        event "RackEvent" {
             field "kind" type="string" required=#true
             field "snapshot" type="json" required=#true
         }

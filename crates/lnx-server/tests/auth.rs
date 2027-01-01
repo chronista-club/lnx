@@ -41,6 +41,13 @@ fn requests() -> Vec<(&'static str, &'static str, Value)> {
         ("field", "SetSlot", json!({ "slot": "", "value": 1 })),
         // 本物の操作が走らないよう、知らない action にする（認証の後なら ok=false で返る）
         ("field", "ControlDaemon", json!({ "action": "noop-test" })),
+        ("rack", "GetSnapshot", json!({})),
+        (
+            "rack",
+            "AssignGear",
+            json!({ "gear_id": "roto", "expected_revision": 0 }),
+        ),
+        ("rack", "SelectRackProfile", json!({ "name": "default" })),
     ]
 }
 

@@ -186,11 +186,21 @@ async fn main() -> Result<()> {
         Arc::new(lnx_server::field_hub::LocalFieldDaemonController::new()),
         Some((registry.clone(), non_field_servers)),
     );
-    let server = serve::build_with_console_and_field(
+    // Gear Runtime（Plug & Entry 台帳 + Rack）を立ち上げ、QUIC 本体 (`rack` channel) と共有してから bind する。
+    // 未所有の固定リストは流し込まず、過去に使用実績のある機材と実機検出分のみを台帳に載せる。
+    lnx_server::gear::trace::refresh(&state_dir);
+    let broker = Broker::new(uuid::Uuid::new_v4().to_string());
+    let mut gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
+    gear_runtime.migrate_to_plug_and_entry_rack();
+    let gear_service =
+        GearService::start_with_console(gear_runtime, Some(Arc::clone(&console_hub))).await?;
+
+    let server = serve::build_with_all(
         cfg,
         registry,
         Arc::clone(&console_hub),
         Arc::clone(&field_hub),
+        Some(Arc::clone(&gear_service.runtime)),
         std::time::Instant::now(),
         id.pairing_token(),
     )
@@ -202,14 +212,6 @@ async fn main() -> Result<()> {
         .await?;
     let bound = listening.local_addr();
 
-    // Gear Runtime（Plug & Entry 台帳 + Rack）を立ち上げ、state_dir に endpoint.json を書く。
-    // 未所有の固定リストは流し込まず、過去に使用実績のある機材と実機検出分のみを台帳に載せる。
-    lnx_server::gear::trace::refresh(&state_dir);
-    let broker = Broker::new(uuid::Uuid::new_v4().to_string());
-    let mut gear_runtime = Runtime::new(broker, SettingsStore::new(&state_dir))?;
-    gear_runtime.migrate_to_plug_and_entry_rack();
-    let gear_service =
-        GearService::start_with_console(gear_runtime, Some(Arc::clone(&console_hub))).await?;
     let endpoint_bytes = serde_json::to_vec_pretty(&gear_service.endpoint)?;
     let endpoint_path = state_dir.join("endpoint.json");
     atomic_write(&state_dir, "endpoint.json", &endpoint_bytes)?;

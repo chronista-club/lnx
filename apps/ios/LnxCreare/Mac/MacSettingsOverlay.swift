@@ -45,7 +45,7 @@ struct MacSettingsOverlay: View {
     private var langSettings: LanguageSettings { .shared }
     private var lang: AppLanguage { langSettings.language }
 
-    @State private var selectedSection: Section = .general
+    @Binding var selectedSection: Section
     @State private var pairingPhase: PairingPhase = .idle
     @State private var copiedURL = false
 
@@ -96,6 +96,11 @@ struct MacSettingsOverlay: View {
         .transition(.opacity.combined(with: .scale(scale: 0.97)))
         .onChange(of: selectedSection) { _, next in
             if next == .pairing {
+                Task { await loadPairing() }
+            }
+        }
+        .onChange(of: server.phase.isRunning) { _, isRunning in
+            if isRunning, selectedSection == .pairing {
                 Task { await loadPairing() }
             }
         }

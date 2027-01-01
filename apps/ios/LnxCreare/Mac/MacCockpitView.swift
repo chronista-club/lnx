@@ -23,6 +23,7 @@ struct MacCockpitView: View {
     @State private var editModel = ""
     @State private var editKind = "custom"
     @State private var showingSettings = false
+    @State private var settingsSection: MacSettingsOverlay.Section = .general
     @State private var showingSurfaceConsole = false
     @State private var showingDemoGear = false
 
@@ -107,7 +108,8 @@ struct MacCockpitView: View {
                         withAnimation(.easeOut(duration: 0.16)) {
                             showingSettings = false
                         }
-                    }
+                    },
+                    selectedSection: $settingsSection
                 )
                 .zIndex(10)
             }
@@ -297,6 +299,25 @@ struct MacCockpitView: View {
             }
 
             Button {
+                settingsSection = .pairing
+                withAnimation(.easeOut(duration: 0.18)) {
+                    showingSettings = true
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "qrcode")
+                    Text(L10n.qrPairingButton(lang))
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(L10n.tr(lang, en: "Pair iPhone / iPad (QR)", ja: "iPhone / iPad とペアリング (QR)", de: "iPhone / iPad koppeln (QR)"))
+            .accessibilityIdentifier("cockpit.qrPairing")
+
+            Button {
+                settingsSection = .general
                 withAnimation(.easeOut(duration: 0.18)) {
                     showingSettings = true
                 }

@@ -65,6 +65,7 @@ Swift 側の写しは `apps/ios/LnxCreare/Link/LnxProtocol.swift`（codegen は�
 |---|---|---|---|
 | `session` | `Hello{client, client_version}` → `Welcome{server_name, server_version, server_time_ms}` | `Heartbeat{seq, uptime_ms}` | 心拍は Hello のあと 1 秒ごと。最初の 1 拍は即座 |
 | `registry` | `List{}` → `ServerList{servers}` | `RegistryChanged{servers}` | event は差分ではなく snapshot 全体 |
+| `rack` | `GetSnapshot{}` → `RackSnapshotReply{snapshot}` / `AssignGear`・`SelectRackProfile`・`SaveRackProfile`・`DeleteRackProfile`・`ReorderRack`・`UpdateGearMeta`・`ForgetGear`・`ForgetClient` → `RackActionReply{ok, error_code?, error?, snapshot}` | `RackEvent{kind, snapshot}` | ペアリング認証必須。`runtime.hello` を呼ばずに Mac の実機材 `Snapshot` を同期・操作し、指紋（`gears` / `clients` / `rack`）変化時のみ push |
 
 ### ペアリングの QR（サーバ → アプリ）
 
@@ -288,6 +289,7 @@ mise run ios:run         # ビルド → シミュレータへインストール
 
 ## Status log
 
+- 2027-01-01: `[::]:12730` にペアリング認証済み `rack` チャネル（`serve_rack`）を追加し、Mac 版 `MacCockpitView` 右上に 1 クリック `QR 連携` ボタン、iOS / iPadOS 接続後 `LnxHomeView` を Mac 統一 Rack コックピットへ刷新
 - 2026-12-31: Hub 流の iOS 導入 1st View（`LnxBrandIconView` 透過マーク・3 本柱カード・動的接続ガイド・単体カタログ / サウンドウェーブ展開）を導入。`ScreenRoute.resolve(..., isPairingRequested:)` により未ペアリングでも起動直後に QR カメラへ飛ばさず、明示操作で `PairingView`（`‹ 戻る`・枠付きスキャナ・折りたたみ URL 入力）へ遷移するよう刷新
 - 2026-12-29: `[::]:12730` にペアリングトークンの認証を付けた（監査 F-06、`mem_1CiUUHEZ4WeQCHghC2cXZ3`）。この版の前にペアリングした iPhone / iPad は、アプリを更新して QR を一度読み直す
 - 2026-11-24: 画面と [link] の足跡の「心拍」を「heartbeat」に（mako の依頼「馴染みがある単語で」）。識別子（KDL の `Heartbeat` 等）はそのまま
