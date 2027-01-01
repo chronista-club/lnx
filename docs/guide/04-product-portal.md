@@ -21,7 +21,7 @@
 | 変えたいもの | 編集ファイル |
 |---|---|
 | **文言・対応機材・4兄弟連携・FAQ・プライバシー説明（JA / EN）** | `apps/site/src/content/lnx.ts` |
-| **App Store 公開 URL の有効化**（`Coming Soon` → ストアリンク） | `apps/site/src/content/lnx.ts` の `APP_STORE_URL` 定数 1 箇所 |
+| **App Store 公開 URL の有効化**（`Coming Soon` → App Store 単一 CTA） | `apps/site/src/content/lnx.ts` の `APP_STORE_URL` 定数 1 箇所 |
 | **Unison 4 兄弟（LL / DN / FB）共通のデータ型契約** | `apps/site/src/content/schema.ts` |
 | **レイアウト・配色・タイポグラフィ微調整** | `apps/site/src/styles/portal.css`（既定テーマ `sora-dark`） |
 | **OGP / `<title>` 初期値 / アプリアイコン** | `apps/site/index.html`, `apps/site/public/` |

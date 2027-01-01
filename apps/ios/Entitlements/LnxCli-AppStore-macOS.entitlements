@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 同梱 lnx CLI / MCP（Contents/MacOS/lnx）向けの最小 App Sandbox 権限（ITMS-90296 準拠） -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>3EQKG4B352.tech.anycreative.lnx</string>
+	</array>
+</dict>
+</plist>

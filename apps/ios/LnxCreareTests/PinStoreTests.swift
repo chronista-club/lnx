@@ -60,7 +60,9 @@ struct PinStoreTests {
 
     private func exercise(_ store: some PinStore) {
         #expect(store.token(for: "lnx-mac") == nil)
+        #expect(store.hasAnyPairedServer() == false || store is KeychainPinStore)
         store.save(Data([1]), token: "first", for: "lnx-mac")
+        #expect(store.hasAnyPairedServer() == true)
         #expect(store.token(for: "lnx-mac") == "first")
         store.save(Data([1]), token: "second", for: "lnx-mac")
         #expect(store.token(for: "lnx-mac") == "second")
@@ -69,6 +71,9 @@ struct PinStoreTests {
         store.save(Data([1]), token: nil, for: "lnx-mac")
         #expect(store.certificate(for: "lnx-mac") == Data([1]))
         #expect(store.token(for: "lnx-mac") == nil)
+        if !(store is KeychainPinStore) {
+            #expect(store.hasAnyPairedServer() == false)
+        }
         store.save(Data([1]), token: "third", for: "lnx-mac")
         store.remove(for: "lnx-mac")
         #expect(store.token(for: "lnx-mac") == nil)
@@ -98,6 +103,7 @@ final class CountingPinStore: PinStore {
         count.withLock { $0 += 1 }
         return base.token(for: serverName)
     }
+    func hasAnyPairedServer() -> Bool { base.hasAnyPairedServer() }
     func save(_ certificate: Data, token: String?, for serverName: String) {
         base.save(certificate, token: token, for: serverName)
     }

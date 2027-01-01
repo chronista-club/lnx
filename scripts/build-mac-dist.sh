@@ -150,6 +150,7 @@ if [ -n "$IDENTITY" ] && [ "$IDENTITY" != "-" ]; then
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$CONTENTS/Frameworks/Sparkle.framework"
     ENTITLEMENTS="$IOS_DIR/Entitlements/LnxCreare-HardenedRuntime-macOS.entitlements"
     codesign --force --options runtime --timestamp --identifier tech.anycreative.lnx-server --sign "$IDENTITY" "$CONTENTS/MacOS/lnx-server"
+    codesign --force --options runtime --timestamp --identifier tech.anycreative.lnx-cli --sign "$IDENTITY" "$CONTENTS/MacOS/lnx"
     codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$CONTENTS/MacOS/LnxCreare"
     codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
     codesign --verify --deep --strict --verbose=1 "$APP" 2>&1 | sed 's/^/    /'
@@ -157,6 +158,7 @@ else
     echo "==> ad-hoc 署名（Developer ID 未指定）"
     codesign --force --deep --sign - "$CONTENTS/Frameworks/Sparkle.framework"
     codesign --force --sign - --identifier tech.anycreative.lnx-server "$CONTENTS/MacOS/lnx-server"
+    codesign --force --sign - --identifier tech.anycreative.lnx-cli "$CONTENTS/MacOS/lnx"
     codesign --force --sign - "$CONTENTS/MacOS/LnxCreare"
     codesign --force --sign - "$APP"
 fi

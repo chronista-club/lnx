@@ -167,4 +167,27 @@ struct BundledServerTests {
 
         #expect(sawSparkle, "LnxCreare (macOS) は @rpath/Sparkle.framework をリンクしているはず")
     }
+
+    @Test("同梱 lnx CLI が Contents/MacOS にあり、空白入りパスのセットアップコマンドと MCP JSON が正しい")
+    func bundledCliAndSetupHelpers() throws {
+        let cliURL = BundledCliSetup.cliExecutableURL(bundleURL: app)
+        #expect(FileManager.default.isExecutableFile(atPath: cliURL.path))
+
+        let spacedPath = "/Applications/Lnx Create.app/Contents/MacOS/lnx"
+        let cmd = BundledCliSetup.symlinkCommand(cliPath: spacedPath)
+        #expect(cmd == "mkdir -p ~/.local/bin && ln -sf '/Applications/Lnx Create.app/Contents/MacOS/lnx' ~/.local/bin/lnx")
+
+        let quotedPath = "/Applications/O'Brien/Lnx Create.app/Contents/MacOS/lnx"
+        let quotedCmd = BundledCliSetup.symlinkCommand(cliPath: quotedPath)
+        #expect(quotedCmd.contains("O'\\''Brien"))
+
+        let jsonString = BundledCliSetup.mcpConfigJSON(cliPath: spacedPath)
+        let parsed = try #require(
+            JSONSerialization.jsonObject(with: Data(jsonString.utf8)) as? [String: Any]
+        )
+        let servers = try #require(parsed["mcpServers"] as? [String: Any])
+        let lnx = try #require(servers["lnx"] as? [String: Any])
+        #expect(lnx["command"] as? String == spacedPath)
+        #expect(lnx["args"] as? [String] == ["mcp"])
+    }
 }
