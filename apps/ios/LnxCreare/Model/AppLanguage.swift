@@ -224,6 +224,10 @@ enum L10n {
 
     // MARK: - Home / Pairing / Remote / GearDesk
 
+    static func qrPairingButton(_ lang: AppLanguage) -> String {
+        tr(lang, en: "QR Pair", ja: "QR 連携", de: "QR")
+    }
+
     static func pairIPadButton(_ lang: AppLanguage) -> String {
         tr(lang, en: "Pair iPad", ja: "iPad をペアリング", de: "iPad koppeln")
     }
@@ -320,16 +324,16 @@ enum L10n {
         if let serverName {
             return tr(
                 lang,
-                en: "In Lnx Create on “\(serverName)”, open “Settings › QR Pairing” (or Menu Bar › “Pair iPad…”) and scan the QR code.",
-                ja: "Mac（「\(serverName)」）の Lnx Create 右上「設定 › QR 連携」またはメニューバー「iPad をペアリング…」で QR を表示し、枠内に写してください。",
-                de: "Öffnen Sie in Lnx Create auf „\(serverName)“ oben rechts „Einstellungen › QR-Kopplung“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
+                en: "Click “QR Pair” at the top right of Lnx Create on “\(serverName)” (or Menu Bar › “Pair iPad…”) and scan the QR code.",
+                ja: "Mac（「\(serverName)」）の Lnx Create 右上「QR 連携」ボタン（またはメニューバー「iPad をペアリング…」）で QR を表示し、枠内に写してください。",
+                de: "Klicken Sie in Lnx Create auf „\(serverName)“ oben rechts auf „QR“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
             )
         }
         return tr(
             lang,
-            en: "In Lnx Create on your Mac, open “Settings › QR Pairing” (or Menu Bar › “Pair iPad…”) and scan the QR code.",
-            ja: "Mac 版 Lnx Create の右上「設定 › QR 連携」またはメニューバー「iPad をペアリング…」で QR を表示し、枠内に写してください。",
-            de: "Öffnen Sie in Lnx Create auf Ihrem Mac „Einstellungen › QR-Kopplung“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
+            en: "Click “QR Pair” at the top right of Lnx Create on your Mac (or Menu Bar › “Pair iPad…”) and scan the QR code.",
+            ja: "Mac 版 Lnx Create 右上の「QR 連携」ボタン（またはメニューバー「iPad をペアリング…」）で QR を表示し、枠内に写してください。",
+            de: "Klicken Sie oben rechts in Lnx Create auf dem Mac auf „QR“ (oder Menüleiste › „iPad koppeln…“) und scannen Sie den QR-Code."
         )
     }
 

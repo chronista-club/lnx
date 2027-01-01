@@ -154,6 +154,8 @@ targets:
       - target: LnxCreare
       - package: club-unison
         product: UnisonClient
+      - package: LnxClient
+        product: LnxClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tech.anycreative.lnx.tests
@@ -171,6 +173,8 @@ targets:
       - target: LnxCreare
       - package: club-unison
         product: UnisonClient
+      - package: LnxClient
+        product: LnxClient
       - package: Sparkle
         product: Sparkle
     settings:

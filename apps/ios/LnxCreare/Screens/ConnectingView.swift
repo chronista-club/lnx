@@ -245,9 +245,9 @@ struct ConnectingView: View {
                     tint: liveGreen,
                     text: L10n.tr(
                         lang,
-                        en: "On your Mac, open “Settings › QR Pairing” in Lnx Create to show the QR code.",
-                        ja: "Mac 版 Lnx Create「設定 › QR 連携」で QR を表示します。",
-                        de: "Öffnen Sie auf dem Mac „Einstellungen › QR-Kopplung“ in Lnx Create."
+                        en: "Click “QR Pair” at the top right of Lnx Create on your Mac to show the QR code.",
+                        ja: "Mac 版 Lnx Create 右上の「QR 連携」ボタンで QR を表示します。",
+                        de: "Klicken Sie oben rechts in Lnx Create auf dem Mac auf „QR“, um den QR-Code anzuzeigen."
                     )
                 )
                 stepRow(
@@ -293,9 +293,9 @@ struct ConnectingView: View {
                 Text(
                     L10n.tr(
                         lang,
-                        en: "The server’s pairing credentials changed. Open “Settings › QR Pairing” on your Mac and scan the new QR code to reconnect.",
-                        ja: "サーバのペアリング情報が更新されました。Mac 版の「設定 › QR 連携」に表示される新しい QR コードを読み直してください。",
-                        de: "Die Kopplungsdaten des Servers haben sich geändert. Scannen Sie den neuen QR-Code unter „Einstellungen › QR-Kopplung“ auf dem Mac."
+                        en: "The server’s pairing credentials changed. Click “QR Pair” at the top right on your Mac and scan the new QR code to reconnect.",
+                        ja: "サーバのペアリング情報が更新されました。Mac 版右上の「QR 連携」ボタンに表示される新しい QR コードを読み直してください。",
+                        de: "Die Kopplungsdaten des Servers haben sich geändert. Scannen Sie den neuen QR-Code über „QR“ oben rechts auf dem Mac."
                     )
                 )
                 .font(.footnote)
@@ -376,9 +376,9 @@ struct ConnectingView: View {
                     tint: Color.accentColor,
                     text: L10n.tr(
                         lang,
-                        en: "Open “Settings › QR Pairing” at the top right to display the QR code.",
-                        ja: "右上の「設定 › QR 連携」を開いて QR コードを表示します。",
-                        de: "Öffnen Sie oben rechts „Einstellungen › QR-Kopplung“."
+                        en: "Click “QR Pair” at the top right to display the QR code.",
+                        ja: "右上の「QR 連携」ボタンをクリックして QR コードを表示します。",
+                        de: "Klicken Sie oben rechts auf „QR“, um den QR-Code anzuzeigen."
                     )
                 )
                 stepRow(

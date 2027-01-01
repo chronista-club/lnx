@@ -288,7 +288,6 @@ struct AudioWaveCard: View {
     }
 }
 
-#if os(macOS)
 /// 実機 MIDI コントローラ未接続の環境（初回起動や App Review 審査機）でルーティング動作を確認できるデモサンプル
 enum DemoGearPreview {
     static var rows: [GearRow] {
@@ -342,4 +341,3 @@ enum DemoGearPreview {
         ])
     }
 }
-#endif

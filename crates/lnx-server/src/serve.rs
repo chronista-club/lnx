@@ -1,5 +1,5 @@
 //! channel の応対 — session（名乗りと心拍）と registry（一覧と変化）
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
@@ -67,6 +67,19 @@ pub async fn build_with_console_and_field(
     started: Instant,
     token: &PairingToken,
 ) -> Result<ProtocolServer, NetworkError> {
+    build_with_all(cfg, registry, console, field, None, started, token).await
+}
+
+/// console hub / field hub / gear runtime すべてを外から渡す版
+pub async fn build_with_all(
+    cfg: ServerConfig,
+    registry: Registry,
+    console: Arc<ConsoleHub>,
+    field: Arc<FieldHub>,
+    gear_runtime: Option<Arc<Mutex<crate::gear::runtime::Runtime>>>,
+    started: Instant,
+    token: &PairingToken,
+) -> Result<ProtocolServer, NetworkError> {
     let server = ProtocolServer::with_identity(&cfg.name, VERSION, NAMESPACE);
     server.enable_discovery(LNX_KDL).await?;
     let expected = token.clone();
@@ -92,6 +105,10 @@ pub async fn build_with_console_and_field(
     .await;
     register_paired(&server, "field", move |channel| {
         serve_field(field.clone(), channel)
+    })
+    .await;
+    register_paired(&server, "rack", move |channel| {
+        crate::gear::rack_channel::serve_rack(gear_runtime.clone(), channel)
     })
     .await;
 

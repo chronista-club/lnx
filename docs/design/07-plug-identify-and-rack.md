@@ -91,6 +91,8 @@ flowchart TD
 2. **Swift / Apple 側の同期更新**:
    - `clients/swift/Sources/LnxClient` に新 Wire フィールド（`maker`, `model`, `kind`, `capabilities`, `usb_id`, `clients`, `rack`）と新 RPC メソッドを追加する。
    - `apps/ios/LnxCreare` の `GearDeskModel.swift` / `GearDeskView.swift` / `config/examples/desk-*.kdl` を廃止・置換し、`GearRackModel.swift` / `GearRackView.swift` および `MacCockpitView.swift` の統合 Rack ビューへ一本化する。
+   - Mac 1stView（`MacCockpitView`）の Top Bar 右上に 1 クリック `QR 連携` ボタン（`cockpit.qrPairing`）を置き、`MacSettingsOverlay` を `.pairing` セクションで直接開く。
+   - iOS / iPadOS 接続後 1stView（`LnxHomeView`）も旧 `Pulse` 装飾を廃止し、`:12730` の認証済み `"rack"` チャネル（`RackSessionModel`）と共通投影層（`GearSnapshotProjector`）を使って Mac 統一 Main Rack（iPad 2 ペイン / iPhone 2 段コンパクト行）・接続アプリ履歴・フィールドサーバ・控えめな下部 `heartbeat` バーを描画する。
 
 ## やってはいけない
 
@@ -102,3 +104,4 @@ flowchart TD
 
 - 2026-12-17: 実装・統合テスト・`app:swap` Chain 構築に伴い Active 昇格（`mem_1Ci5zR44QVXb8J6hKFCdhD`）。[design 03](03-gear-and-desk.md) を Supersedes。
 - 2026-12-31: 未知機材の種別推定（`infer_kind_and_capabilities`）に `KnobController`（`knob` / `encoder` / `rotary` / `twister`、`slider` は `FaderController` 優先）を追加し、旧 3D Desk 由来の `"模型なし"` 備考表示を廃止。
+- 2027-01-01: Mac 1stView に 1 クリック `QR 連携` ボタンを追加し、iOS / iPadOS 接続後 `LnxHomeView` を `:12730` `rack` チャネル駆動の統一 Rack コックピットへ刷新。
