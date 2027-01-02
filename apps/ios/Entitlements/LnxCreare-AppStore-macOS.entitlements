@@ -2,15 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- 外側 SwiftUI GUI は Apple Network.framework（NWProtocolQUIC / NWConnectionGroup / NWBrowser）の
+	     送信クライアントとして動作するため network.client のみとし、network.server および device.usb / device.serial は付与しない
+	     （着信待ち受け・USB/Serial は Contents/MacOS/lnx-server、Rust quinn UDP bind は同梱 lnx-server / lnx CLI に分離 — mem_1CicexSuk28pUS3PwwCnnt） -->
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
-	<true/>
-	<key>com.apple.security.network.server</key>
-	<true/>
-	<key>com.apple.security.device.usb</key>
-	<true/>
-	<key>com.apple.security.device.serial</key>
 	<true/>
 	<key>com.apple.security.device.bluetooth</key>
 	<true/>
