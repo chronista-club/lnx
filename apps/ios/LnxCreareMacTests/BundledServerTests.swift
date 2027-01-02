@@ -190,4 +190,68 @@ struct BundledServerTests {
         #expect(lnx["command"] as? String == spacedPath)
         #expect(lnx["args"] as? [String] == ["mcp"])
     }
+
+    // mem_1CicexSuk28pUS3PwwCnnt: macOS MAS App Review 対応 — 3 バイナリ厳密最小権限境界と QUIC 要件
+    @Test("MAS 用 3 バイナリの entitlements plist が役割ごとの厳密な最小権限と QUIC 要件を満たす")
+    func masEntitlementsEnforceLeastPrivilegeAndQuicBind() throws {
+        let entitlementsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Entitlements", isDirectory: true)
+
+        func loadPlist(_ fileName: String) throws -> [String: Any] {
+            let url = entitlementsDir.appendingPathComponent(fileName)
+            let data = try Data(contentsOf: url)
+            return try #require(
+                try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            )
+        }
+
+        let appGroup = ["3EQKG4B352.tech.anycreative.lnx"]
+
+        // 外側 GUI: Apple Network.framework のみのため network.server / device.usb / device.serial を持たせない
+        let gui = try loadPlist("LnxCreare-AppStore-macOS.entitlements")
+        #expect(Set(gui.keys) == [
+            "com.apple.security.app-sandbox",
+            "com.apple.security.network.client",
+            "com.apple.security.device.bluetooth",
+            "com.apple.security.device.audio-input",
+            "com.apple.security.application-groups",
+        ])
+        #expect(gui["com.apple.security.app-sandbox"] as? Bool == true)
+        #expect(gui["com.apple.security.network.client"] as? Bool == true)
+        #expect(gui["com.apple.security.device.bluetooth"] as? Bool == true)
+        #expect(gui["com.apple.security.device.audio-input"] as? Bool == true)
+        #expect(gui["com.apple.security.application-groups"] as? [String] == appGroup)
+
+        // 同梱 lnx-server: 着信待ち受け + USB/Serial
+        let server = try loadPlist("LnxServer-AppStore-macOS.entitlements")
+        #expect(Set(server.keys) == [
+            "com.apple.security.app-sandbox",
+            "com.apple.security.network.client",
+            "com.apple.security.network.server",
+            "com.apple.security.device.usb",
+            "com.apple.security.device.serial",
+            "com.apple.security.application-groups",
+        ])
+        #expect(server["com.apple.security.app-sandbox"] as? Bool == true)
+        #expect(server["com.apple.security.network.client"] as? Bool == true)
+        #expect(server["com.apple.security.network.server"] as? Bool == true)
+        #expect(server["com.apple.security.device.usb"] as? Bool == true)
+        #expect(server["com.apple.security.device.serial"] as? Bool == true)
+        #expect(server["com.apple.security.application-groups"] as? [String] == appGroup)
+
+        // 同梱 lnx CLI: Rust quinn UDP bind([::]:0) のため network.server のみ追加しデバイス権限は持たせない
+        let cli = try loadPlist("LnxCli-AppStore-macOS.entitlements")
+        #expect(Set(cli.keys) == [
+            "com.apple.security.app-sandbox",
+            "com.apple.security.network.client",
+            "com.apple.security.network.server",
+            "com.apple.security.application-groups",
+        ])
+        #expect(cli["com.apple.security.app-sandbox"] as? Bool == true)
+        #expect(cli["com.apple.security.network.client"] as? Bool == true)
+        #expect(cli["com.apple.security.network.server"] as? Bool == true)
+        #expect(cli["com.apple.security.application-groups"] as? [String] == appGroup)
+    }
 }

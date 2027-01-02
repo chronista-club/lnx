@@ -41,20 +41,15 @@ flowchart TD
   - `lnx-client`（Rust `crates/lnx-client` および Swift `clients/swift`）は、`LNX_ENDPOINT_PATH` 環境変数 → 標準パスと App Group パスのうち**実在して `mtime` が最も新しい `endpoint.json`** を自動選択する。これにより MAS 版と非 MAS 版が混在しても常に生きている `lnx-server` へ繋がる。
 - **`launchctl` / `lsof` 非依存の稼働判定**: App Sandbox 内では `/bin/launchctl` や `/usr/sbin/lsof` の起動が拒否されるため、`BundledServer` は `server/runtime.lock` に対する非ブロッキング `flock(LOCK_EX | LOCK_NB)`（`EWOULDBLOCK` なら稼働中）と `endpoint.json` の `pid` フィールドから稼働状態を判定する。
 
-### 3. MAS Entitlements 一覧
+### 3. MAS Entitlements 一覧（役割別の最小権限境界）
 
-`LnxCreare-AppStore-macOS.entitlements` と `LnxServer-AppStore-macOS.entitlements` の双方に以下を付与する：
+3 バイナリそれぞれに独立した App Sandbox と共有 App Group（`3EQKG4B352.tech.anycreative.lnx`）を付与し、USB / Serial・Bluetooth・マイク権限は実際に利用するバイナリだけに分離する。
 
-- `com.apple.security.app-sandbox = true`
-- `com.apple.security.network.client = true` / `com.apple.security.network.server = true`（QUIC・loopback Gear Hub・Bonjour `_lnx._udp`）
-- `com.apple.security.device.usb = true` / `com.apple.security.device.serial = true`（ROTO-CONTROL USB シリアル `/dev/cu.usbmodem*`）
-- `com.apple.security.application-groups = ["3EQKG4B352.tech.anycreative.lnx"]`
-
-同梱 CLI / MCP（`Contents/MacOS/lnx`、`LnxCli-AppStore-macOS.entitlements`）には最小権限として以下のみを付与する：
-
-- `com.apple.security.app-sandbox = true`
-- `com.apple.security.network.client = true`
-- `com.apple.security.application-groups = ["3EQKG4B352.tech.anycreative.lnx"]`
+| バイナリ / Entitlements ファイル | `app-sandbox` | `network.client` | `network.server` | `device.usb` / `device.serial` | `device.bluetooth` / `device.audio-input` | 主な理由 |
+|---|---|---|---|---|---|---|
+| `LnxCreate.app` 外側 GUI（`LnxCreare-AppStore-macOS.entitlements`） | ✅ | ✅ | —（除外） | —（除外） | ✅ | Apple `Network.framework`（`NWProtocolQUIC` / `NWConnectionGroup` / `NWBrowser`）クライアント・BLE 連携・音声入力。着信待ち受けや USB / Serial は直接開かない |
+| 同梱 `Contents/MacOS/lnx-server`（`LnxServer-AppStore-macOS.entitlements`） | ✅ | ✅ | ✅ | ✅ | — | QR ペアリング着信（UDP/QUIC `:12730` + Bonjour `_lnx._udp`）、loopback `:12731` / Gear Hub、ROTO-CONTROL USB シリアル（`/dev/cu.usbmodem*`） |
+| 同梱 `Contents/MacOS/lnx` CLI / MCP（`LnxCli-AppStore-macOS.entitlements`） | ✅ | ✅ | ✅ | — | — | `lnx-client`（`quinn` QUIC over UDP）が `UdpSocket::bind("[::]:0")` を行うための最小権限 |
 
 ユーザーは Mac 版「設定 › CLI / MCP」から `~/.local/bin/lnx` へのシンボリックリンク作成コマンドおよび MCP 設定 JSON をワンクリックでコピーできる（`--output` が Sandbox で拒否された場合は標準出力リダイレクト `>` を案内）。
 
@@ -64,10 +59,13 @@ flowchart TD
 - **同梱 `lnx-server` に `com.apple.security.inherit` を付けない**: `SMAppService.agent(plistName:)` は親アプリからの `fork/exec` ではなく `launchd`（PID 1、非 Sandbox）が直接起動する。`inherit` を付けるとログイン時起動で親 Sandbox が存在せず即座にクラッシュする。
 - **`LnxCreareAppStore` に `Sparkle` や `SUFeedURL` を残さない**: App Store Review Guideline 2.5.2 により自己更新フレームワークのリンクはバイナリスキャン段階でリジェクト対象になる。`scripts/build-appstore.sh` で `otool -L` と `Info.plist` を毎回自動検査する。
 - **AppIcon PNG にアルファチャネルを入れない**: iOS App Store は `1024x1024` アイコンに透過情報があると `ITMS-90717` で拒否するため、`CGImageAlphaInfo.noneSkipLast`（不透明 RGB）で生成する。
+- **外側 GUI（`LnxCreare-AppStore-macOS.entitlements`）に不要な `network.server` や `device.usb` / `device.serial` を付けない**: 外側 SwiftUI アプリは Apple `Network.framework` クライアントのみで `network.server` 無しで動作する（`sandbox-exec` 実測済み）。メインアプリに不要な `network.server` を付けると App Review 自動スキャンでリジェクトされる（`mem_1CicexSuk28pUS3PwwCnnt`）。
+- **一方、Rust QUIC (`quinn`) を使う同梱ヘルパー（`lnx-server` / `lnx` CLI）からは `com.apple.security.network.server` を外さず、App Review Information にも用途を明記する**: `lnx-server` の着信待ち受け（UDP `:12730` + Bonjour `_lnx._udp` / loopback `:12731`）に加え、`/System/Library/Sandbox/Profiles/appsandbox-common.sb` の `(network-client)` は `(allow network-outbound (remote ip))` のみで Rust `quinn` のローカル IP/UDP ソケット `bind([::]:0)` を `Operation not permitted (os error 1)` で拒否するため、`network.server`（`(allow network-inbound (local ip))`）が必須。Rust 製（BSD `bind()`）は提出時静的解析（ObjC `NWListener` 等）に映りにくいため App Review Information に必ず明記する。
 - **設定画面等の UI で `updater.isAvailable` を確認せずに「アップデートを確認…」ボタンを表示しない**: `LnxCreareAppStore`（MAS 版）では `AppUpdater` が no-op になるため、`if updater.isAvailable || updater.availableUpdateVersion != nil` で囲んで MAS 版では行ごと非表示にする。
 
 ## Status log
 
+- 2027-01-02 (`v1.0.0` App Review 対応 / `mem_1CicexSuk28pUS3PwwCnnt`): macOS App Review 自動指摘（`com.apple.security.network.server`）への対応として、外側 GUI（`LnxCreare-AppStore-macOS.entitlements`）から未使用の `network.server` / `device.usb` / `device.serial` をすべて除去し、同梱 `lnx` CLI（`LnxCli-AppStore-macOS.entitlements`）に Rust QUIC UDP `bind([::]:0)` 用 `network.server` を追加。`scripts/build-appstore.sh` と `BundledServerTests`（厳密キー集合一致）で 3 バイナリ最小権限境界を機械検証化。
 - 2027-01-01 (`v1.0.0`): 一般配布を App Store（iOS / iPadOS / macOS MAS ユニバーサル）一本に統一し、バージョンを `1.0.0` に揃えた。初回起動 0 秒目の不要な Bluetooth 権限ダイアログを遅延（iOS `ConnectingView` 無条件スキャン撤去・Mac `MacConsoleAgentHost` を `l6max` 接続＆ペアリング情報取得後まで遅延）し、最小権限 Sandbox 付きの `Contents/MacOS/lnx`（`lnx-cli`）同梱および Mac `設定 › CLI / MCP` ワンクリックセットアップ画面を追加。
 - 2026-12-31: Hub 流の iOS 導入 1st View（透過ブランドマーク・3 本柱カード・動的接続ガイド・明示操作での段階的 QR ペアリング画面遷移）を追加。
 - 2026-12-31: MAS 版設定メタレイヤー（`MacSettingsOverlay`）で `updater.isAvailable` ガードにより「アップデートを確認…」行を非表示化し、iOS/Mac 1st ビューの未成熟な音声コンソール導線除外・`"フィールドサーバ"` 表記統一・`remotePlaceholder` 仮文言整理、加えて `PrivacyInfo.xcprivacy`（`CA92.1` / `C617.1`）同梱および `scripts/build-appstore.sh` の `<true/>` entitlement 値・`PrivacyInfo.xcprivacy` 存在検証を追加。

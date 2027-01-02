@@ -2,10 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- 同梱 lnx CLI / MCP（Contents/MacOS/lnx）向けの最小 App Sandbox 権限（ITMS-90296 準拠） -->
+	<!-- 同梱 lnx CLI / MCP（Contents/MacOS/lnx）向けの最小 App Sandbox 権限（ITMS-90296 準拠）。
+	     lnx-client（quinn QUIC over UDP）が UdpSocket::bind("[::]:0") を行うため、
+	     macOS App Sandbox 下での Operation not permitted (os error 1) 回避に network.server が必須（mem_1CicexSuk28pUS3PwwCnnt） -->
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
